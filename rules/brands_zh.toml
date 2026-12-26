@@ -1,0 +1,266 @@
+# phishprobe 中文/高校/国内与国际高频品牌反钓鱼规则库
+# 可通过 --rules <custom.toml> 扩展或覆盖
+
+[campus_auth]
+# 合法高校根域后缀（处于该后缀下不触发高校认证仿冒误报）
+official_suffixes = ["edu.cn", "ac.cn"]
+# 高校统一身份认证/教务/校园邮箱高敏关键词
+auth_keywords = [
+    "cas", "ids", "sso", "jwxt", "jwgl", "webvpn", "ehall", "urp",
+    "oa", "authserver", "pass", "myedu", "campus", "xuegong",
+    "ncepu", "uestc", "bupt", "tsinghua", "pku", "scu", "sdu",
+    "hnu", "jlu", "zju", "sjtu", "fudan", "nju", "ustc", "whu",
+    "hust", "xjtu", "hit", "buaa", "bit", "nuaa", "seu", "csu"
+]
+# 页面标题中常见的校园钓鱼宣称词
+title_keywords = [
+    "统一身份认证", "校园网认证", "教务管理系统", "学生邮箱登录",
+    "研究生信息系统", "智慧校园门户", "学校邮箱升级", "选课系统"
+]
+
+[suspicious_tlds]
+# 历史上低成本批量注册、钓鱼滥用比例较高的 TLD（单独命中仅低加权，叠加品牌/新域/表单才判高危）
+high_abuse = [
+    "top", "xyz", "icu", "buzz", "click", "gq", "tk", "ml", "cf", "ga",
+    "vip", "cc", "shop", "live", "site", "online", "work", "loan",
+    "cfd", "sbs", "rest", "cyou", "monster", "cam", "bar", "bid", "xin"
+]
+
+[shorteners]
+domains = [
+    "t.cn", "url.cn", "dwz.cn", "suo.im", "3.cn", "b23.tv", "tb.cn",
+    "m.tb.cn", "u.jd.com", "w.url.cn", "mrw.so", "c.tb.cn",
+    "bit.ly", "tinyurl.com", "t.co", "goo.gl", "ow.ly", "is.gd",
+    "buff.ly", "rebrand.ly", "cutt.ly", "rb.gy", "shorturl.at", "lnkd.in"
+]
+
+[[brands]]
+name = "支付宝"
+category = "支付金融"
+official_domains = ["alipay.com", "alipay.com.cn", "antgroup.com", "alipayobjects.com"]
+keywords = ["alipay", "zhifubao"]
+title_keywords = ["支付宝", "Alipay", "蚂蚁金服"]
+
+[[brands]]
+name = "微信 / 腾讯"
+category = "社交通讯"
+official_domains = ["qq.com", "weixin.qq.com", "wechat.com", "tencent.com", "tenpay.com", "myqcloud.com"]
+keywords = ["weixin", "wechat", "tenpay", "qqmail", "wxpay", "tencent"]
+title_keywords = ["微信", "WeChat", "QQ邮箱", "腾讯安全", "微信支付"]
+
+[[brands]]
+name = "淘宝 / 天猫 / 阿里云"
+category = "电商云服务"
+official_domains = ["taobao.com", "tmall.com", "alibaba.com", "aliyun.com", "alibabacloud.com", "1688.com"]
+keywords = ["taobao", "tmall", "aliyun", "alibaba"]
+title_keywords = ["淘宝网", "天猫", "阿里云", "阿里巴巴"]
+
+[[brands]]
+name = "京东"
+category = "电商物流"
+official_domains = ["jd.com", "jdcloud.com", "jdl.com", "360buyimg.com"]
+keywords = ["jingdong", "jdpay", "jdcloud", "jdbaitiao", "jd-refund", "jd-kefu", "jd-service", "jd-verify"]
+title_keywords = ["京东", "京东金融", "京东快递"]
+
+[[brands]]
+name = "顺丰速运"
+category = "快递物流"
+official_domains = ["sf-express.com", "sf-tech.com.cn"]
+keywords = ["sf-express", "sfexpress", "shunfeng"]
+title_keywords = ["顺丰速运", "顺丰快递"]
+
+[[brands]]
+name = "中国邮政 / EMS"
+category = "快递物流"
+official_domains = ["chinapost.com.cn", "ems.com.cn", "11185.cn"]
+keywords = ["chinapost", "ems-cn", "postems", "youzheng"]
+title_keywords = ["中国邮政", "EMS快递", "邮政速递"]
+
+[[brands]]
+name = "中国工商银行"
+category = "银行金融"
+official_domains = ["icbc.com.cn", "icbc-ltd.com"]
+keywords = ["icbc", "gongshang"]
+title_keywords = ["中国工商银行", "工商银行"]
+
+[[brands]]
+name = "中国建设银行"
+category = "银行金融"
+official_domains = ["ccb.com", "ccb.cn"]
+keywords = ["ccb-bank", "ccbbank", "jianshebank"]
+title_keywords = ["中国建设银行", "建设银行"]
+
+[[brands]]
+name = "中国农业银行"
+category = "银行金融"
+official_domains = ["abchina.com", "abchina.com.cn", "95599.cn"]
+keywords = ["abchina", "nongyebank"]
+title_keywords = ["中国农业银行", "农业银行"]
+
+[[brands]]
+name = "中国银行"
+category = "银行金融"
+official_domains = ["boc.cn", "bankofchina.com"]
+keywords = ["bankofchina", "bocnet", "bocbank"]
+title_keywords = ["中国银行", "中银网银"]
+
+[[brands]]
+name = "招商银行"
+category = "银行金融"
+official_domains = ["cmbchina.com", "cmbwinglungbank.com"]
+keywords = ["cmbchina", "zhaoshang"]
+title_keywords = ["招商银行", "掌上生活"]
+
+[[brands]]
+name = "交通银行"
+category = "银行金融"
+official_domains = ["bankcomm.com", "95559.com.cn"]
+keywords = ["bankcomm"]
+title_keywords = ["交通银行"]
+
+[[brands]]
+name = "铁路 12306"
+category = "政务出行"
+official_domains = ["12306.cn", "china-railway.com.cn"]
+keywords = ["12306", "railway-cn"]
+title_keywords = ["中国铁路12306", "铁路12306"]
+
+[[brands]]
+name = "ETC 高速通行"
+category = "政务出行"
+official_domains = ["etc.gov.cn", "e-toll.com.cn", "95022.cn"]
+keywords = ["etc-verify", "etc-update", "etc-center", "etccenter", "etcservice"]
+title_keywords = ["ETC认证", "ETC过期", "高速ETC"]
+
+[[brands]]
+name = "中国移动"
+category = "运营商"
+official_domains = ["10086.cn", "chinamobile.com"]
+keywords = ["10086", "chinamobile"]
+title_keywords = ["中国移动", "10086积分"]
+
+[[brands]]
+name = "中国联通"
+category = "运营商"
+official_domains = ["10010.com", "chinaunicom.cn", "chinaunicom.com.cn"]
+keywords = ["10010", "chinaunicom"]
+title_keywords = ["中国联通"]
+
+[[brands]]
+name = "中国电信"
+category = "运营商"
+official_domains = ["189.cn", "chinatelecom.com.cn"]
+keywords = ["chinatelecom", "189mail"]
+title_keywords = ["中国电信", "天翼"]
+
+[[brands]]
+name = "华为 / 华为云"
+category = "科技云服务"
+official_domains = ["huawei.com", "huaweicloud.com", "vmall.com", "hicloud.com"]
+keywords = ["huawei", "huaweicloud", "hicloud"]
+title_keywords = ["华为账号", "华为云"]
+
+[[brands]]
+name = "字节跳动 / 飞书 / 抖音"
+category = "互联网平台"
+official_domains = ["bytedance.com", "feishu.cn", "larksuite.com", "douyin.com", "toutiao.com"]
+keywords = ["bytedance", "feishu", "douyin"]
+title_keywords = ["飞书", "抖音", "字节跳动"]
+
+[[brands]]
+name = "百度 / 百度网盘"
+category = "互联网平台"
+official_domains = ["baidu.com", "bdstatic.com", "bcebos.com"]
+keywords = ["baidu", "baidupan", "panbaidu"]
+title_keywords = ["百度网盘", "百度账号"]
+
+[[brands]]
+name = "网易邮箱"
+category = "邮件服务"
+official_domains = ["163.com", "126.com", "netease.com", "yeah.net"]
+keywords = ["netease", "163mail", "126mail", "mail163"]
+title_keywords = ["网易邮箱", "163网易免费邮", "126网易免费邮"]
+
+[[brands]]
+name = "国家税务 / 政务服务"
+category = "政务金融"
+official_domains = ["gov.cn", "chinatax.gov.cn", "gjzwfw.gov.cn"]
+keywords = ["chinatax", "shuiwu", "geshui", "yibao", "shebao"]
+title_keywords = ["个人所得税", "国家税务总局", "国家政务服务平台", "医保电子凭证"]
+
+[[brands]]
+name = "Microsoft / Office 365"
+category = "国际科技"
+official_domains = ["microsoft.com", "live.com", "office.com", "office365.com", "microsoftonline.com", "outlook.com", "azure.com"]
+keywords = ["microsoft", "office365", "outlook", "onedrive", "sharepoint"]
+title_keywords = ["Microsoft", "Office 365", "Outlook"]
+
+[[brands]]
+name = "Google"
+category = "国际科技"
+official_domains = ["google.com", "gmail.com", "googleapis.com", "googleusercontent.com", "youtube.com"]
+keywords = ["google", "gmail", "googledrive"]
+title_keywords = ["Google", "Gmail"]
+
+[[brands]]
+name = "Apple / iCloud"
+category = "国际科技"
+official_domains = ["apple.com", "icloud.com", "apple.com.cn"]
+keywords = ["appleid", "icloud", "apple-verify", "applesupport"]
+title_keywords = ["Apple ID", "iCloud"]
+
+[[brands]]
+name = "GitHub"
+category = "开发者平台"
+official_domains = ["github.com", "githubusercontent.com", "github.io"]
+keywords = ["github"]
+title_keywords = ["GitHub"]
+
+[[brands]]
+name = "PayPal"
+category = "国际支付"
+official_domains = ["paypal.com", "paypalobjects.com"]
+keywords = ["paypal"]
+title_keywords = ["PayPal"]
+
+[[brands]]
+name = "Steam"
+category = "游戏平台"
+official_domains = ["steampowered.com", "steamcommunity.com", "steamstatic.com"]
+keywords = ["steampowered", "steamcommunity", "steamgift", "steamlogin"]
+title_keywords = ["Steam Community", "Steam 登录"]
+
+[[brands]]
+name = "华北电力大学"
+category = "国内高校"
+official_domains = ["ncepu.edu.cn"]
+keywords = ["ncepu"]
+title_keywords = ["华北电力大学"]
+
+[[brands]]
+name = "电子科技大学"
+category = "国内高校"
+official_domains = ["uestc.edu.cn"]
+keywords = ["uestc"]
+title_keywords = ["电子科技大学"]
+
+[[brands]]
+name = "北京邮电大学"
+category = "国内高校"
+official_domains = ["bupt.edu.cn"]
+keywords = ["bupt"]
+title_keywords = ["北京邮电大学"]
+
+[[brands]]
+name = "清华大学"
+category = "国内高校"
+official_domains = ["tsinghua.edu.cn"]
+keywords = ["tsinghua"]
+title_keywords = ["清华大学"]
+
+[[brands]]
+name = "北京大学"
+category = "国内高校"
+official_domains = ["pku.edu.cn"]
+keywords = ["pku-edu", "pkumail"]
+title_keywords = ["北京大学"]

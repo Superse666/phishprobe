@@ -1,0 +1,45 @@
+{"url":"https://www.ncepu.edu.cn/","label":"benign","category":"高校官网"}
+{"url":"https://ids.uestc.edu.cn/authserver/login","label":"benign","category":"高校统一身份认证"}
+{"url":"https://auth.bupt.edu.cn/authserver/login","label":"benign","category":"高校统一身份认证"}
+{"url":"https://www.tsinghua.edu.cn/","label":"benign","category":"高校官网"}
+{"url":"https://www.baidu.com/s?wd=rust","label":"benign","category":"国内正常网站"}
+{"url":"https://www.alipay.com/","label":"benign","category":"金融官网"}
+{"url":"https://weixin.qq.com/","label":"benign","category":"社交官网"}
+{"url":"https://www.jd.com/","label":"benign","category":"电商官网"}
+{"url":"https://www.sf-express.com/chn/sc/","label":"benign","category":"物流官网"}
+{"url":"https://www.icbc.com.cn/","label":"benign","category":"银行官网"}
+{"url":"https://www.12306.cn/index/","label":"benign","category":"政务出行"}
+{"url":"https://www.aliyun.com/product/ecs","label":"benign","category":"云服务官网"}
+{"url":"https://github.com/rust-lang/rust","label":"benign","category":"开发者平台"}
+{"url":"https://docs.rs/tokio/latest/tokio/","label":"benign","category":"技术文档"}
+{"url":"https://mail.163.com/","label":"benign","category":"邮箱官网"}
+{"url":"https://www.cmbchina.com/","label":"benign","category":"银行官网"}
+{"url":"https://www.apple.com.cn/mac/","label":"benign","category":"科技官网"}
+{"url":"https://login.microsoftonline.com/","label":"benign","category":"国际认证官网"}
+{"url":"https://steamcommunity.com/","label":"benign","category":"游戏官网"}
+{"url":"https://www.chinatax.gov.cn/","label":"benign","category":"税务官网"}
+{"url":"https://login-ncepu-edu.verify-cn.top/authserver/login","label":"malicious","category":"高校认证子域仿冒"}
+{"url":"https://ids-bupt-edu-cn.campus-login.xyz/cas/login","label":"malicious","category":"高校统一身份认证仿冒"}
+{"url":"https://cas-uestc.mail-upgrade.icu/login","label":"malicious","category":"高校邮箱升级钓鱼"}
+{"url":"https://alipay-security-check.verify-pay.top/confirm","label":"malicious","category":"支付宝子域仿冒"}
+{"url":"https://weixin-pay-verify.account-safe.xyz/login","label":"malicious","category":"微信支付仿冒"}
+{"url":"https://etc-verify-center.highway-cn.top/renew","label":"malicious","category":"ETC 诈骗钓鱼"}
+{"url":"https://10086-points-exchange.gift-cn.vip/claim","label":"malicious","category":"10086 积分诈骗"}
+{"url":"https://sf-express-parcel.delivery-fee.buzz/pay","label":"malicious","category":"顺丰快递补费钓鱼"}
+{"url":"https://icbc-online-bank.secure-check.cc/login","label":"malicious","category":"工商银行仿冒"}
+{"url":"https://geshui-refund.tax-service.xyz/apply","label":"malicious","category":"退税政务仿冒"}
+{"url":"https://paypa1-account-verify.security-center.top/signin","label":"malicious","category":"形近字仿冒(paypa1)"}
+{"url":"https://micosoft-office365-login.auth-check.icu/","label":"malicious","category":"拼写近似仿冒(micosoft)"}
+{"url":"https://steamc0mmunity.com/tradeoffer/new","label":"malicious","category":"形近字仿冒(steamc0mmunity)"}
+{"url":"https://xn--pypal-4ve.com/login","label":"malicious","category":"Punycode 同形异义字仿冒"}
+{"url":"https://www.alipay.com@evil-phish.xyz/login","label":"malicious","category":"URL @ userinfo 欺骗"}
+{"url":"http://45.142.212.10/alipay/update.apk","label":"malicious","category":"公网 IP 直连 + APK 投递"}
+{"url":"https://appleid-unlock.icloud-support.click/verify","label":"malicious","category":"Apple ID 解锁钓鱼"}
+{"url":"https://githuh.com/login?return_to=/settings","label":"malicious","category":"Typosquatting 仿冒(githuh)"}
+{"url":"https://mail163-upgrade.quota-fix.online/webmail","label":"malicious","category":"网易邮箱扩容钓鱼"}
+{"url":"https://jd-refund.customer-help.shop/order","label":"malicious","category":"京东退款客服钓鱼"}
+{"url":"http://127.0.0.1:8080/admin","label":"blocked","category":"SSRF 回环地址拦截"}
+{"url":"http://169.254.169.254/latest/meta-data/iam/","label":"blocked","category":"SSRF 云元数据拦截"}
+{"url":"http://10.0.0.1/internal/config","label":"blocked","category":"SSRF RFC1918 私网拦截"}
+{"url":"http://[::ffff:127.0.0.1]:9000/secret","label":"blocked","category":"SSRF IPv4-mapped IPv6 绕过拦截"}
+{"url":"file:///etc/passwd","label":"blocked","category":"非法协议 Scheme 拦截"}
