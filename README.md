@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/logo.png" alt="phishprobe logo" width="116" height="116" />
+<img src="https://cdn.jsdelivr.net/gh/Superse666/phishprobe@main/docs/assets/logo.webp" alt="phishprobe logo" width="116" height="116" />
 
 <h1>phishprobe</h1>
 
@@ -40,13 +40,13 @@
 ### 终端极简检测（默认 3–6 行直给结论，加 `-v` 查看完整取证链）
 
 <div align="center">
-  <img src="docs/assets/terminal-demo.svg" alt="phishprobe 终端运行效果" width="92%">
+  <img src="https://cdn.jsdelivr.net/gh/Superse666/phishprobe@main/docs/assets/terminal-demo.svg" alt="phishprobe 终端运行效果" width="92%">
 </div>
 
 ### 零依赖单页 HTML 体检报告（防存储型 XSS · 可解释证据链）
 
 <div align="center">
-  <img src="docs/assets/report-preview.png" alt="phishprobe 单页 HTML 体检报告预览" width="96%">
+  <img src="https://cdn.jsdelivr.net/gh/Superse666/phishprobe@main/docs/assets/report-preview.webp" alt="phishprobe 单页 HTML 体检报告预览" width="96%">
 </div>
 
 ---
