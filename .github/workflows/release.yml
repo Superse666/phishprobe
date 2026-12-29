@@ -1,0 +1,826 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.3.0; leave empty to use v<Cargo.toml version>)'
+        required: false
+        type: string
+      prerelease:
+        description: 'Mark GitHub Release as pre-release'
+        required: false
+        default: false
+        type: boolean
+      draft:
+        description: 'Create GitHub Release as draft (dry-run)'
+        required: false
+        default: false
+        type: boolean
+      allow_ephemeral_android_signing:
+        description: 'Allow ephemeral Android preview signing when PHISHPROBE_KEYSTORE_* secrets are absent (preview only; cannot upgrade in-place)'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  ANDROID_NDK_VERSION: '27.2.12479018'
+
+jobs:
+  prepare:
+    name: Prepare Release Metadata
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
+      is_draft: ${{ steps.meta.outputs.is_draft }}
+      require_stable_android_signing: ${{ steps.meta.outputs.require_stable_android_signing }}
+      android_signing_mode: ${{ steps.meta.outputs.android_signing_mode }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Resolve release metadata and enforce Android signing gate
+        id: meta
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          INPUT_DRAFT: ${{ inputs.draft }}
+          INPUT_ALLOW_EPHEMERAL_ANDROID: ${{ inputs.allow_ephemeral_android_signing }}
+          HAS_KS_B64: ${{ secrets.PHISHPROBE_KEYSTORE_BASE64 != '' }}
+          HAS_KS_PASS: ${{ secrets.PHISHPROBE_KEYSTORE_PASSWORD != '' }}
+          HAS_KEY_ALIAS: ${{ secrets.PHISHPROBE_KEY_ALIAS != '' }}
+          HAS_KEY_PASS: ${{ secrets.PHISHPROBE_KEY_PASSWORD != '' }}
+        run: |
+          set -euo pipefail
+
+          CARGO_VERSION="$(awk -F'"' '/^version[[:space:]]*=/{print $2; exit}' Cargo.toml)"
+          if [[ -z "${CARGO_VERSION}" ]]; then
+            echo "::error::Unable to read package version from Cargo.toml"
+            exit 1
+          fi
+
+          if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
+            TAG="${INPUT_TAG:-v${CARGO_VERSION}}"
+          else
+            TAG="${REF_NAME}"
+          fi
+
+          if [[ ! "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.+-]+)?$ ]]; then
+            echo "::error::Invalid release tag '${TAG}'. Expected SemVer format like v0.3.0 or v0.4.0-rc.1."
+            exit 1
+          fi
+
+          VERSION="${TAG#v}"
+          BASE_VERSION="${VERSION%%-*}"
+          if [[ "${BASE_VERSION}" != "${CARGO_VERSION}" ]]; then
+            echo "::warning::Release tag base version (${BASE_VERSION}) differs from Cargo.toml version (${CARGO_VERSION})."
+          fi
+
+          IS_PRERELEASE="false"
+          if [[ "${INPUT_PRERELEASE}" == "true" || "${TAG}" == *-* ]]; then
+            IS_PRERELEASE="true"
+          fi
+
+          IS_DRAFT="false"
+          if [[ "${INPUT_DRAFT}" == "true" ]]; then
+            IS_DRAFT="true"
+          fi
+
+          # Stable Android signing gate:
+          # - Formal v* tag pushes ALWAYS require stable signing (-PrequireStableSigning=true).
+          # - Only workflow_dispatch with explicit allow_ephemeral_android_signing=true may fall back.
+          REQUIRE_STABLE_ANDROID_SIGNING="true"
+          if [[ "${EVENT_NAME}" == "workflow_dispatch" && "${INPUT_ALLOW_EPHEMERAL_ANDROID}" == "true" ]]; then
+            REQUIRE_STABLE_ANDROID_SIGNING="false"
+          fi
+
+          MISSING_SECRETS=()
+          [[ "${HAS_KS_B64}" == "true" ]]    || MISSING_SECRETS+=("PHISHPROBE_KEYSTORE_BASE64")
+          [[ "${HAS_KS_PASS}" == "true" ]]   || MISSING_SECRETS+=("PHISHPROBE_KEYSTORE_PASSWORD")
+          [[ "${HAS_KEY_ALIAS}" == "true" ]] || MISSING_SECRETS+=("PHISHPROBE_KEY_ALIAS")
+          [[ "${HAS_KEY_PASS}" == "true" ]]  || MISSING_SECRETS+=("PHISHPROBE_KEY_PASSWORD")
+
+          if [[ "${#MISSING_SECRETS[@]}" -eq 0 ]]; then
+            ANDROID_SIGNING_MODE="stable"
+          elif [[ "${#MISSING_SECRETS[@]}" -lt 4 ]]; then
+            echo "::error::Partial Android signing secrets configured; missing: ${MISSING_SECRETS[*]}. Set all 4 PHISHPROBE_KEYSTORE_* secrets to prevent silent key drift."
+            exit 1
+          elif [[ "${REQUIRE_STABLE_ANDROID_SIGNING}" == "true" ]]; then
+            echo "::error::Stable Android signing gate is enabled (-PrequireStableSigning=true), but repository secrets are missing: ${MISSING_SECRETS[*]}. Configure all 4 secrets for formal releases, or use workflow_dispatch with allow_ephemeral_android_signing=true for a preview build."
+            exit 1
+          else
+            ANDROID_SIGNING_MODE="ephemeral"
+            echo "::warning::Running preview release with ephemeral Android signing (allow_ephemeral_android_signing=true). Built APK cannot be upgraded in-place to future stable-signed releases."
+          fi
+
+          {
+            echo "tag=${TAG}"
+            echo "version=${VERSION}"
+            echo "is_prerelease=${IS_PRERELEASE}"
+            echo "is_draft=${IS_DRAFT}"
+            echo "require_stable_android_signing=${REQUIRE_STABLE_ANDROID_SIGNING}"
+            echo "android_signing_mode=${ANDROID_SIGNING_MODE}"
+          } >> "${GITHUB_OUTPUT}"
+
+          echo "Resolved release: tag=${TAG} version=${VERSION} prerelease=${IS_PRERELEASE} draft=${IS_DRAFT} android_signing=${ANDROID_SIGNING_MODE} require_stable=${REQUIRE_STABLE_ANDROID_SIGNING}"
+
+  build-windows:
+    name: Build Windows (${{ matrix.target }})
+    needs: prepare
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+          - target: aarch64-pc-windows-msvc
+            os: windows-11-arm
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Ensure Git Bash is available in PATH
+        shell: pwsh
+        run: |
+          foreach ($dir in @('C:\Program Files\Git\usr\bin', 'C:\Program Files\Git\bin')) {
+            if (Test-Path -LiteralPath (Join-Path $dir 'bash.exe')) {
+              $dir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+            }
+          }
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+
+      - name: Build release binaries
+        shell: pwsh
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          cargo build --release --locked --target $env:TARGET
+
+      - name: Smoke test native binaries
+        shell: pwsh
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          $cli = Join-Path "target\$env:TARGET\release" 'phishprobe.exe'
+          $desktop = Join-Path "target\$env:TARGET\release" 'phishprobe-desktop.exe'
+          if (-not (Test-Path -LiteralPath $cli)) { throw "Missing $cli" }
+          if (-not (Test-Path -LiteralPath $desktop)) { throw "Missing $desktop" }
+          & $cli --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $cli eval
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package Windows release archive (.zip)
+        shell: pwsh
+        env:
+          TARGET: ${{ matrix.target }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+
+          $archiveBase = "phishprobe-$($env:RELEASE_TAG)-$($env:TARGET)"
+          $stageRoot = Join-Path $env:RUNNER_TEMP $archiveBase
+          $stageDir = Join-Path $stageRoot $archiveBase
+          $distDir = Join-Path (Get-Location) 'dist'
+
+          if (Test-Path -LiteralPath $stageRoot) { Remove-Item -Recurse -Force -LiteralPath $stageRoot }
+          New-Item -ItemType Directory -Force -Path (Join-Path $stageDir 'scripts'), $distDir | Out-Null
+
+          $binDir = Join-Path "target\$($env:TARGET)" 'release'
+          Copy-Item -LiteralPath (Join-Path $binDir 'phishprobe.exe') -Destination $stageDir
+          Copy-Item -LiteralPath (Join-Path $binDir 'phishprobe-desktop.exe') -Destination $stageDir
+
+          if (Test-Path -LiteralPath '启动网址检测.bat') {
+            Copy-Item -LiteralPath '启动网址检测.bat' -Destination (Join-Path $stageDir '启动网址检测.bat')
+          } elseif (Test-Path -LiteralPath '一键启动.bat') {
+            Copy-Item -LiteralPath '一键启动.bat' -Destination (Join-Path $stageDir '启动网址检测.bat')
+          } else {
+            throw 'Missing Windows launcher batch script (启动网址检测.bat / 一键启动.bat)'
+          }
+
+          Copy-Item -LiteralPath 'scripts\launcher.ps1' -Destination (Join-Path $stageDir 'scripts\launcher.ps1')
+          Copy-Item -LiteralPath 'README.md' -Destination $stageDir
+          if (Test-Path -LiteralPath 'LICENSE') {
+            Copy-Item -LiteralPath 'LICENSE' -Destination $stageDir
+          }
+
+          $zipPath = Join-Path $distDir "$archiveBase.zip"
+          if (Test-Path -LiteralPath $zipPath) { Remove-Item -Force -LiteralPath $zipPath }
+          [System.IO.Compression.ZipFile]::CreateFromDirectory(
+            $stageRoot,
+            $zipPath,
+            [System.IO.Compression.CompressionLevel]::Optimal,
+            $false,
+            [System.Text.Encoding]::UTF8
+          )
+          Get-Item -LiteralPath $zipPath | Select-Object Name, Length
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ matrix.target }}
+          path: dist/*.zip
+          if-no-files-found: error
+
+  build-linux:
+    name: Build Linux Static musl (${{ matrix.target }})
+    needs: prepare
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-24.04-arm
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+
+      - name: Set up Zig 0.13.0 (stable musl/ring toolchain)
+        uses: mlugg/setup-zig@v2
+        with:
+          version: '0.13.0'
+
+      - name: Install cargo-zigbuild
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-zigbuild
+
+      - name: Build static musl release binaries
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          cargo zigbuild --release --locked --target "${TARGET}"
+
+      - name: Verify static linking and run native smoke test
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          BIN_DIR="target/${TARGET}/release"
+          for bin in phishprobe phishprobe-desktop; do
+            file "${BIN_DIR}/${bin}"
+            if readelf -d "${BIN_DIR}/${bin}" 2>/dev/null | grep -q 'NEEDED'; then
+              echo "::error::${bin} has dynamic library dependencies; expected fully static musl binary"
+              readelf -d "${BIN_DIR}/${bin}" || true
+              exit 1
+            fi
+          done
+          "${BIN_DIR}/phishprobe" --version
+          "${BIN_DIR}/phishprobe" eval
+
+      - name: Package Linux release archive (.tar.gz)
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          ARCHIVE_BASE="phishprobe-${RELEASE_TAG}-${TARGET}"
+          STAGE_DIR="${RUNNER_TEMP}/${ARCHIVE_BASE}/${ARCHIVE_BASE}"
+          mkdir -p "${STAGE_DIR}" dist
+
+          BIN_DIR="target/${TARGET}/release"
+          install -m 755 "${BIN_DIR}/phishprobe" "${STAGE_DIR}/phishprobe"
+          install -m 755 "${BIN_DIR}/phishprobe-desktop" "${STAGE_DIR}/phishprobe-desktop"
+          if [[ -f scripts/launcher.sh ]]; then
+            install -Dm 755 scripts/launcher.sh "${STAGE_DIR}/scripts/launcher.sh"
+          fi
+          cp README.md "${STAGE_DIR}/"
+          [[ -f LICENSE ]] && cp LICENSE "${STAGE_DIR}/"
+
+          tar -C "${RUNNER_TEMP}/${ARCHIVE_BASE}" -czf "dist/${ARCHIVE_BASE}.tar.gz" "${ARCHIVE_BASE}"
+          ls -lh "dist/${ARCHIVE_BASE}.tar.gz"
+
+      - name: Upload Linux artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ matrix.target }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  build-macos:
+    name: Build macOS (${{ matrix.target }})
+    needs: prepare
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+          - target: x86_64-apple-darwin
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+
+      - name: Build release binaries
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --target "${TARGET}"
+
+      - name: Verify architecture and smoke test
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          BIN_DIR="target/${TARGET}/release"
+          EXPECTED_ARCH="$( [[ "${TARGET}" == aarch64-* ]] && echo 'arm64' || echo 'x86_64' )"
+          for bin in phishprobe phishprobe-desktop; do
+            file "${BIN_DIR}/${bin}"
+            lipo -info "${BIN_DIR}/${bin}" | grep -q "${EXPECTED_ARCH}"
+          done
+
+          if [[ "${TARGET}" == aarch64-* ]]; then
+            "${BIN_DIR}/phishprobe" --version
+            "${BIN_DIR}/phishprobe" eval
+          elif arch -x86_64 /usr/bin/true 2>/dev/null; then
+            arch -x86_64 "${BIN_DIR}/phishprobe" --version
+            arch -x86_64 "${BIN_DIR}/phishprobe" eval
+          else
+            echo "::notice::Rosetta 2 not present on runner; skipped runtime smoke test for x86_64-apple-darwin."
+          fi
+
+      - name: Package macOS CLI/Desktop tarball (.tar.gz) & ad-hoc signed .app (.zip)
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          ARCHIVE_BASE="phishprobe-${RELEASE_TAG}-${TARGET}"
+          BIN_DIR="target/${TARGET}/release"
+          mkdir -p dist
+
+          # 1) Standard CLI + Desktop tarball (.tar.gz)
+          TAR_ROOT="${RUNNER_TEMP}/${ARCHIVE_BASE}"
+          STAGE_DIR="${TAR_ROOT}/${ARCHIVE_BASE}"
+          rm -rf "${TAR_ROOT}"
+          mkdir -p "${STAGE_DIR}"
+          install -m 755 "${BIN_DIR}/phishprobe" "${STAGE_DIR}/phishprobe"
+          install -m 755 "${BIN_DIR}/phishprobe-desktop" "${STAGE_DIR}/phishprobe-desktop"
+          if [[ -f scripts/launcher.sh ]]; then
+            install -Dm 755 scripts/launcher.sh "${STAGE_DIR}/scripts/launcher.sh"
+          fi
+          cp README.md "${STAGE_DIR}/"
+          [[ -f LICENSE ]] && cp LICENSE "${STAGE_DIR}/"
+          tar -C "${TAR_ROOT}" -czf "dist/${ARCHIVE_BASE}.tar.gz" "${ARCHIVE_BASE}"
+
+          # 2) Finder-ready macOS .app bundle (.zip, ad-hoc signed for Apple Silicon compatibility)
+          APP_ROOT="${RUNNER_TEMP}/${ARCHIVE_BASE}-app"
+          APP_DIR="${APP_ROOT}/phishprobe.app"
+          rm -rf "${APP_ROOT}"
+          mkdir -p "${APP_DIR}/Contents/MacOS" "${APP_DIR}/Contents/Resources"
+          install -m 755 "${BIN_DIR}/phishprobe-desktop" "${APP_DIR}/Contents/MacOS/phishprobe-desktop"
+          install -m 755 "${BIN_DIR}/phishprobe" "${APP_DIR}/Contents/MacOS/phishprobe"
+
+          ICON_PLIST_ENTRY=""
+          if [[ -f docs/assets/logo.png ]]; then
+            ICONSET_DIR="${APP_ROOT}/AppIcon.iconset"
+            mkdir -p "${ICONSET_DIR}"
+            sips -z 16 16     docs/assets/logo.png --out "${ICONSET_DIR}/icon_16x16.png"      >/dev/null
+            sips -z 32 32     docs/assets/logo.png --out "${ICONSET_DIR}/icon_16x16@2x.png"   >/dev/null
+            sips -z 32 32     docs/assets/logo.png --out "${ICONSET_DIR}/icon_32x32.png"      >/dev/null
+            sips -z 64 64     docs/assets/logo.png --out "${ICONSET_DIR}/icon_32x32@2x.png"   >/dev/null
+            sips -z 128 128   docs/assets/logo.png --out "${ICONSET_DIR}/icon_128x128.png"    >/dev/null
+            sips -z 256 256   docs/assets/logo.png --out "${ICONSET_DIR}/icon_128x128@2x.png" >/dev/null
+            sips -z 256 256   docs/assets/logo.png --out "${ICONSET_DIR}/icon_256x256.png"    >/dev/null
+            sips -z 512 512   docs/assets/logo.png --out "${ICONSET_DIR}/icon_256x256@2x.png" >/dev/null
+            sips -z 512 512   docs/assets/logo.png --out "${ICONSET_DIR}/icon_512x512.png"    >/dev/null
+            sips -z 1024 1024 docs/assets/logo.png --out "${ICONSET_DIR}/icon_512x512@2x.png" >/dev/null
+            iconutil -c icns "${ICONSET_DIR}" -o "${APP_DIR}/Contents/Resources/AppIcon.icns"
+            ICON_PLIST_ENTRY="  <key>CFBundleIconFile</key>
+            <string>AppIcon</string>"
+          fi
+
+          cat > "${APP_DIR}/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleDevelopmentRegion</key>
+            <string>zh_CN</string>
+            <key>CFBundleDisplayName</key>
+            <string>phishprobe</string>
+            <key>CFBundleExecutable</key>
+            <string>phishprobe-desktop</string>
+            <key>CFBundleIdentifier</key>
+            <string>io.github.superse666.phishprobe</string>
+            <key>CFBundleInfoDictionaryVersion</key>
+            <string>6.0</string>
+            <key>CFBundleName</key>
+            <string>phishprobe</string>
+            <key>CFBundlePackageType</key>
+            <string>APPL</string>
+            <key>CFBundleShortVersionString</key>
+            <string>${VERSION}</string>
+            <key>CFBundleVersion</key>
+            <string>${VERSION}</string>
+          ${ICON_PLIST_ENTRY}
+            <key>LSMinimumSystemVersion</key>
+            <string>11.0</string>
+            <key>NSHighResolutionCapable</key>
+            <true/>
+          </dict>
+          </plist>
+          EOF
+
+          codesign --force --deep --sign - "${APP_DIR}"
+          ditto -c -k --sequesterRsrc --keepParent "${APP_DIR}" "dist/${ARCHIVE_BASE}-app.zip"
+          ls -lh "dist/${ARCHIVE_BASE}.tar.gz" "dist/${ARCHIVE_BASE}-app.zip"
+
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ matrix.target }}
+          path: |
+            dist/*.tar.gz
+            dist/*-app.zip
+          if-no-files-found: error
+
+  build-android:
+    name: Build Android APK & Termux CLI
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.9'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ''
+
+      - name: Install Android API 35 platform, build-tools & NDK r27c
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --install \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;${ANDROID_NDK_VERSION}"
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME}}"
+          NDK_DIR="${SDK_ROOT}/ndk/${ANDROID_NDK_VERSION}"
+          if [[ ! -d "${NDK_DIR}" ]]; then
+            echo "::error::Android NDK directory not found at ${NDK_DIR}"
+            exit 1
+          fi
+          echo "ANDROID_NDK_HOME=${NDK_DIR}" >> "${GITHUB_ENV}"
+          echo "ANDROID_BUILD_TOOLS_DIR=${SDK_ROOT}/build-tools/35.0.0" >> "${GITHUB_ENV}"
+
+      - name: Install Rust stable toolchain with Android targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: |
+            aarch64-linux-android
+            armv7-linux-androideabi
+            x86_64-linux-android
+
+      - name: Cache Cargo artifacts (root + Android JNI crate)
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            crates/phishprobe-android -> crates/phishprobe-android/target
+          key: release-android
+
+      - name: Install cargo-ndk
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      - name: Build Android Termux CLI (aarch64-linux-android)
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          cargo ndk -t arm64-v8a -P 26 build --release --locked --bin phishprobe
+
+          CLI_BIN="target/aarch64-linux-android/release/phishprobe"
+          file "${CLI_BIN}"
+
+          ARCHIVE_BASE="phishprobe-${RELEASE_TAG}-aarch64-linux-android"
+          STAGE_ROOT="${RUNNER_TEMP}/${ARCHIVE_BASE}"
+          STAGE_DIR="${STAGE_ROOT}/${ARCHIVE_BASE}"
+          rm -rf "${STAGE_ROOT}"
+          mkdir -p "${STAGE_DIR}" dist
+
+          install -m 755 "${CLI_BIN}" "${STAGE_DIR}/phishprobe"
+          cp README.md "${STAGE_DIR}/"
+          [[ -f LICENSE ]] && cp LICENSE "${STAGE_DIR}/"
+
+          tar -C "${STAGE_ROOT}" -czf "dist/${ARCHIVE_BASE}.tar.gz" "${ARCHIVE_BASE}"
+          ls -lh "dist/${ARCHIVE_BASE}.tar.gz"
+
+      - name: Build Android JNI libraries (arm64-v8a, armeabi-v7a, x86_64)
+        working-directory: crates/phishprobe-android
+        shell: bash
+        env:
+          # Enable Android 15 (API 35) 16KB ELF page-size alignment on 64-bit ABIs
+          CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS: '-C link-arg=-Wl,-z,max-page-size=16384'
+          CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS: '-C link-arg=-Wl,-z,max-page-size=16384'
+        run: |
+          set -euo pipefail
+          cargo ndk \
+            -t arm64-v8a \
+            -t armeabi-v7a \
+            -t x86_64 \
+            -P 26 \
+            -o ../../android/app/src/main/jniLibs \
+            build --release --locked
+
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            SO_PATH="../../android/app/src/main/jniLibs/${abi}/libphishprobe_android.so"
+            if [[ ! -s "${SO_PATH}" ]]; then
+              echo "::error::Missing or empty JNI library: ${SO_PATH}"
+              exit 1
+            fi
+            file "${SO_PATH}"
+          done
+
+      - name: Configure Android signing keystore
+        shell: bash
+        env:
+          REQUIRE_STABLE: ${{ needs.prepare.outputs.require_stable_android_signing }}
+          KEYSTORE_B64: ${{ secrets.PHISHPROBE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.PHISHPROBE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.PHISHPROBE_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.PHISHPROBE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${KEYSTORE_B64}" ]]; then
+            if [[ -z "${KEYSTORE_PASS}" || -z "${KEY_ALIAS}" || -z "${KEY_PASS}" ]]; then
+              echo "::error::PHISHPROBE_KEYSTORE_BASE64 is set, but one or more of PHISHPROBE_KEYSTORE_PASSWORD / PHISHPROBE_KEY_ALIAS / PHISHPROBE_KEY_PASSWORD is missing."
+              exit 1
+            fi
+            KS_FILE="${RUNNER_TEMP}/phishprobe-release.keystore"
+            printf '%s' "${KEYSTORE_B64}" | base64 --decode > "${KS_FILE}"
+            chmod 600 "${KS_FILE}"
+            echo "PHISHPROBE_KEYSTORE_PATH=${KS_FILE}" >> "${GITHUB_ENV}"
+            echo "Using stable production signing keystore from GitHub Secrets."
+          elif [[ "${REQUIRE_STABLE}" == "true" ]]; then
+            echo "::error::Stable Android signing gate (-PrequireStableSigning=true) is active, but PHISHPROBE_KEYSTORE_BASE64 is not configured."
+            exit 1
+          else
+            echo "::warning::Ephemeral preview signing explicitly enabled (allow_ephemeral_android_signing=true); falling back to build.gradle.kts auto-generated v1+v2+v3 preview keystore."
+          fi
+
+      - name: Run Kotlin unit tests & assemble signed Release APK
+        working-directory: android
+        shell: bash
+        env:
+          PHISHPROBE_VERSION: ${{ needs.prepare.outputs.tag }}
+          PHISHPROBE_REQUIRE_STABLE_SIGNING: ${{ needs.prepare.outputs.require_stable_android_signing }}
+          PHISHPROBE_KEYSTORE_PASSWORD: ${{ secrets.PHISHPROBE_KEYSTORE_PASSWORD }}
+          PHISHPROBE_KEY_ALIAS: ${{ secrets.PHISHPROBE_KEY_ALIAS }}
+          PHISHPROBE_KEY_PASSWORD: ${{ secrets.PHISHPROBE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          gradle "-PrequireStableSigning=${PHISHPROBE_REQUIRE_STABLE_SIGNING}" testReleaseUnitTest assembleRelease
+
+      - name: Verify APK signature and stage release APK
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          APK_SRC="android/app/build/outputs/apk/release/app-release.apk"
+          if [[ ! -s "${APK_SRC}" ]]; then
+            echo "::error::Release APK not found at ${APK_SRC}"
+            exit 1
+          fi
+
+          "${ANDROID_BUILD_TOOLS_DIR}/apksigner" verify --verbose --print-certs "${APK_SRC}"
+
+          mkdir -p dist
+          APK_OUT="dist/phishprobe-${RELEASE_TAG}-android-universal.apk"
+          cp "${APK_SRC}" "${APK_OUT}"
+          ls -lh "${APK_OUT}"
+
+      - name: Clean up temporary signing keystore
+        if: always()
+        shell: bash
+        run: |
+          rm -f "${RUNNER_TEMP}/phishprobe-release.keystore"
+
+      - name: Upload Android artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-android
+          path: |
+            dist/*.apk
+            dist/*-aarch64-linux-android.tar.gz
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    needs:
+      - prepare
+      - build-windows
+      - build-linux
+      - build-macos
+      - build-android
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: dist
+
+      - name: Generate and verify SHA256SUMS.txt
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          rm -f SHA256SUMS.txt
+          LC_ALL=C sha256sum * > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          echo "=== SHA256SUMS.txt ==="
+          cat SHA256SUMS.txt
+
+      - name: Generate bilingual (ZH + EN) Release Notes
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          ANDROID_SIGNING_MODE: ${{ needs.prepare.outputs.android_signing_mode }}
+        run: |
+          set -euo pipefail
+          size_of() {
+            local f="dist/$1"
+            if [[ -f "$f" ]]; then
+              awk -v b="$(stat -c%s "$f")" 'BEGIN { printf "%.2f MB", b / 1048576 }'
+            else
+              echo "N/A"
+            fi
+          }
+
+          WIN_X64="phishprobe-${RELEASE_TAG}-x86_64-pc-windows-msvc.zip"
+          WIN_ARM64="phishprobe-${RELEASE_TAG}-aarch64-pc-windows-msvc.zip"
+          LINUX_X64="phishprobe-${RELEASE_TAG}-x86_64-unknown-linux-musl.tar.gz"
+          LINUX_ARM64="phishprobe-${RELEASE_TAG}-aarch64-unknown-linux-musl.tar.gz"
+          MAC_ARM64="phishprobe-${RELEASE_TAG}-aarch64-apple-darwin.tar.gz"
+          MAC_ARM64_APP="phishprobe-${RELEASE_TAG}-aarch64-apple-darwin-app.zip"
+          MAC_X64="phishprobe-${RELEASE_TAG}-x86_64-apple-darwin.tar.gz"
+          MAC_X64_APP="phishprobe-${RELEASE_TAG}-x86_64-apple-darwin-app.zip"
+          ANDROID_APK="phishprobe-${RELEASE_TAG}-android-universal.apk"
+          ANDROID_CLI="phishprobe-${RELEASE_TAG}-aarch64-linux-android.tar.gz"
+
+          ANDROID_SIGNING_BANNER=""
+          ANDROID_APK_NOTE="Android 8.0–15 免 Root 直接安装 APK（固定发布签名，支持微信/QQ/浏览器分享直检）"
+          if [[ "${ANDROID_SIGNING_MODE}" == "ephemeral" ]]; then
+            ANDROID_APK_NOTE="Android 8.0–15 预览临时签名 APK（升级需卸载重装；支持微信/QQ/浏览器分享直检）"
+            ANDROID_SIGNING_BANNER="
+          > [!WARNING]
+          > **Android 预览临时签名提示 / Ephemeral Android Preview Signing Notice**
+          > - 本次发布的 \`${ANDROID_APK}\` 使用 CI 自动生成的**预览临时签名证书**（\`allow_ephemeral_android_signing=true\`），**后续升级正式稳定签名版本时需先卸载重装**。
+          > - This preview APK was signed with an **ephemeral build certificate** (\`allow_ephemeral_android_signing=true\`). Upgrading to a future stable-signed release will require uninstalling this build first.
+          "
+          fi
+
+          cat > release-notes.md <<EOF
+          ## phishprobe ${RELEASE_TAG}
+
+          **中文简介**｜单文件异步 URL 安全体检、中文反钓鱼取证与 OWASP Top 10:2025 被动周边审计引擎，内置纵深抗 SSRF / IPv6 隧道防护、原生 \`rustls\` X.509 审计、本地无黑框桌面工作台、含不可信数据边界标记与控制字符/BiDi 清洗的 MCP Server 与 Android 原生客户端。
+
+          **English Summary**｜Single-binary async URL security analyzer, Chinese anti-phishing forensics engine, and passive OWASP Top 10:2025 perimeter auditor built in Rust (\`tokio\` + \`rustls\` + \`webpki-roots\`, zero OpenSSL runtime dependency), shipping CLI, desktop workbench, MCP server with untrusted-data boundary markers and control-char/BiDi sanitization, and native Android APK.
+          ${ANDROID_SIGNING_BANNER}
+          ---
+
+          ### 全平台下载矩阵 / Platform Download Matrix
+
+          | 平台 / Platform | 架构 / Arch | 产物文件 / Asset | 大小 / Size | 说明 / Notes |
+          | :--- | :--- | :--- | :---: | :--- |
+          | **Windows** | x86_64 | \`${WIN_X64}\` | $(size_of "${WIN_X64}") | CLI + 桌面版 + \`启动网址检测.bat\` + \`scripts/launcher.ps1\` |
+          | **Windows** | ARM64 | \`${WIN_ARM64}\` | $(size_of "${WIN_ARM64}") | 原生 Windows on Arm (MSVC) 完整套件 |
+          | **Linux** | x86_64 | \`${LINUX_X64}\` | $(size_of "${LINUX_X64}") | 全静态 musl 二进制，零 glibc 版本依赖（含 CLI + Desktop） |
+          | **Linux** | ARM64 | \`${LINUX_ARM64}\` | $(size_of "${LINUX_ARM64}") | 全静态 musl 二进制，适配树莓派 / ARM 服务器（含 CLI + Desktop） |
+          | **macOS** | Apple Silicon (arm64) | \`${MAC_ARM64}\` | $(size_of "${MAC_ARM64}") | M1/M2/M3/M4 CLI + Desktop 二进制 |
+          | **macOS** | Apple Silicon (arm64) | \`${MAC_ARM64_APP}\` | $(size_of "${MAC_ARM64_APP}") | Finder 可双击 \`phishprobe.app\`（Ad-hoc 签名） |
+          | **macOS** | Intel (x86_64) | \`${MAC_X64}\` | $(size_of "${MAC_X64}") | Intel Mac CLI + Desktop 二进制 |
+          | **macOS** | Intel (x86_64) | \`${MAC_X64_APP}\` | $(size_of "${MAC_X64_APP}") | Finder 可双击 \`phishprobe.app\`（Ad-hoc 签名） |
+          | **Android** | Universal (\`arm64-v8a\` / \`armeabi-v7a\` / \`x86_64\`) | \`${ANDROID_APK}\` | $(size_of "${ANDROID_APK}") | ${ANDROID_APK_NOTE} |
+          | **Android (Termux)** | ARM64 (\`aarch64-linux-android\`) | \`${ANDROID_CLI}\` | $(size_of "${ANDROID_CLI}") | Termux 终端原生 CLI 版 |
+          | **校验清单 / Checksums** | All | \`SHA256SUMS.txt\` | — | 全量产物 SHA-256 完整性校验值 |
+
+          ---
+
+          ### 快速上手与完整性校验 / Quick Start & Checksum Verification
+
+          #### 1. 校验文件哈希 / Verify SHA-256
+          \`\`\`bash
+          # Linux / macOS / Termux
+          sha256sum -c SHA256SUMS.txt --ignore-missing
+          \`\`\`
+          \`\`\`powershell
+          # Windows PowerShell
+          Get-FileHash .\\${WIN_X64} -Algorithm SHA256
+          \`\`\`
+
+          #### 2. 各平台使用提示 / Platform Notes
+          - **Windows**：解压后直接双击 \`phishprobe-desktop.exe\` 启动无黑框桌面工作台，或双击 \`启动网址检测.bat\` 进入交互式终端控制台。
+          - **Linux**：全静态 \`musl\` 构建，兼容 Ubuntu / Debian / CentOS 7+ / Alpine / Arch，解压后直接运行 \`./phishprobe --help\` 或 \`./phishprobe-desktop\`。
+          - **macOS**：\`.app\` 包采用 Ad-hoc 签名（未经过 Apple 公证）。若首次打开提示“无法验证开发者 / 已损坏”，请执行：
+            \`\`\`bash
+            xattr -cr phishprobe.app
+            \`\`\`
+            或在 Finder 中右键点击 →「打开」。
+          - **Android**：
+            - **App 版**：下载 \`${ANDROID_APK}\` 直接安装（已签名 v1+v2+v3，兼容 Android 8.0–15，无 W^X 限制）；在微信/QQ/浏览器中点「分享 → phishprobe」即可自动提取并检测可疑链接。
+            - **Termux CLI 版**：解压 \`${ANDROID_CLI}\` 后执行 \`chmod +x phishprobe && ./phishprobe --help\`。
+
+          ---
+
+          ### 安全与隐私边界声明 / Security & Privacy Notice
+          - 在线体检模式会由本机向目标站点发起 HTTP/TLS 请求（不执行动态 JS 渲染）；对高度可疑或含个人追踪参数的链接，建议先使用 \`--offline\` 离线零发包预检。
+          - MCP 接口对远端网页派生数据执行控制字符/BiDi 清洗、长度截断并附加 \`trust_boundary\` 标记以降低视觉欺骗与输出膨胀风险，但不构成强制安全边界，客户端与大模型仍须将扫描结果字段按不可信外部输入处理。
+          - Online mode connects directly to the target host for static HTTP/TLS/HTML forensics (no headless JS execution). For suspicious tracking links, run \`--offline\` first. MCP sanitization/boundary markers reduce spoofing and output bloat but do not constitute a hard security boundary; clients must still treat returned web-derived fields as untrusted input.
+          EOF
+
+      - name: Create or update GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: phishprobe ${{ needs.prepare.outputs.tag }}
+          body_path: release-notes.md
+          draft: ${{ needs.prepare.outputs.is_draft == 'true' }}
+          prerelease: ${{ needs.prepare.outputs.is_prerelease == 'true' }}
+          make_latest: ${{ needs.prepare.outputs.is_prerelease == 'true' && 'false' || 'true' }}
+          fail_on_unmatched_files: true
+          overwrite_files: true
+          files: dist/*
