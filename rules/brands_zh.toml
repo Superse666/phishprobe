@@ -1,21 +1,56 @@
-# phishprobe 中文/高校/国内与国际高频品牌反钓鱼规则库
+# phishprobe 中文/高校/国内与国际高频品牌反钓鱼规则库 (v0.3.0)
 # 可通过 --rules <custom.toml> 扩展或覆盖
+#
+# 安全设计红线：
+# 1. `official_domains` 仅允许品牌真正排他控制的主域，严禁放入任何用户可任意托管内容的共享云/静态托管平台；
+# 2. 公共托管/对象存储/在线表单平台统一归入 `[hosting_platforms]`，绝不享受官方免检特权；
+# 3. `campus_auth` 区分「高校强专属词」与「企业/校园共用词」，避免误伤普通企业 SSO/CAS/campus 子域。
 
 [campus_auth]
-# 合法高校根域后缀（处于该后缀下不触发高校认证仿冒误报）
+# 合法高校根域后缀（注：即使在此后缀下，仍强制执行表单跨域窃密、挂马目录与可疑木马下载检查）
 official_suffixes = ["edu.cn", "ac.cn"]
-# 高校统一身份认证/教务/校园邮箱高敏关键词
-auth_keywords = [
-    "cas", "ids", "sso", "jwxt", "jwgl", "webvpn", "ehall", "urp",
-    "oa", "authserver", "pass", "myedu", "campus", "xuegong",
+
+# 国内高校强专有关键词（已移除易误伤普通企业的通用词 `campus` 与短缩略词 `csu`）
+strong_keywords = [
+    "jwxt", "jwgl", "ehall", "urp", "xuegong", "myedu",
     "ncepu", "uestc", "bupt", "tsinghua", "pku", "scu", "sdu",
     "hnu", "jlu", "zju", "sjtu", "fudan", "nju", "ustc", "whu",
-    "hust", "xjtu", "hit", "buaa", "bit", "nuaa", "seu", "csu"
+    "hust", "xjtu", "buaa", "nuaa", "seu", "csu-edu"
 ]
+
+# 企业与高校共用的通用认证词（仅当同时出现高校强词或 `edu` 暗示时才判定为高校仿冒，不误伤普通企业 SSO）
+generic_auth_keywords = [
+    "cas", "ids", "sso", "webvpn", "oa", "authserver", "pass"
+]
+
 # 页面标题中常见的校园钓鱼宣称词
 title_keywords = [
     "统一身份认证", "校园网认证", "教务管理系统", "学生邮箱登录",
     "研究生信息系统", "智慧校园门户", "学校邮箱升级", "选课系统"
+]
+
+[hosting_platforms]
+# 用户可任意申请子域、上传静态页面或创建公开表单的公共云托管/对象存储/代码托管/建站/内网穿透平台
+# 这些域名绝不享有官方免检特权（且每个租户子域视为独立信任边界、跳过根域 RDAP）。
+# 注：AWS 区域 S3 (`*.s3.<region>.amazonaws.com`) 与 `execute-api.*.amazonaws.com` 亦在引擎层支持通配识别。
+domains = [
+    "github.io", "githubusercontent.com", "gitlab.io", "gitee.io",
+    "pages.dev", "workers.dev", "r2.dev",
+    "vercel.app", "netlify.app", "onrender.com", "surge.sh",
+    "web.app", "firebaseapp.com", "appspot.com", "googleusercontent.com",
+    "storage.googleapis.com", "s3.amazonaws.com", "cloudfront.net",
+    "blob.core.windows.net", "web.core.windows.net", "azurewebsites.net",
+    "azurestaticapps.net", "azureedge.net",
+    "myqcloud.com", "aliyuncs.com", "bcebos.com", "myhuaweicloud.com",
+    "volces.com", "qiniucdn.com", "upaiyun.com",
+    "notion.site", "webflow.io", "glitch.me", "replit.dev",
+    "herokuapp.com", "fly.dev", "railway.app",
+    "ngrok-free.app", "ngrok.io", "ngrok.app", "trycloudflare.com",
+    "bolt.host", "amplify.app", "amplifyapp.com", "blogspot.com",
+    "weebly.com", "godaddysites.com", "framer.website", "gitbook.io",
+    "wasmer.app", "craftum.io",
+    "sites.google.com", "docs.google.com", "forms.gle",
+    "wixsite.com", "wordpress.com", "carrd.co", "canva.site", "ipfs.io"
 ]
 
 [suspicious_tlds]
@@ -37,14 +72,16 @@ domains = [
 [[brands]]
 name = "支付宝"
 category = "支付金融"
-official_domains = ["alipay.com", "alipay.com.cn", "antgroup.com", "alipayobjects.com"]
+official_domains = ["alipay.com", "alipay.com.cn", "antgroup.com"]
+asset_domains = ["alipayobjects.com"]
 keywords = ["alipay", "zhifubao"]
 title_keywords = ["支付宝", "Alipay", "蚂蚁金服"]
 
 [[brands]]
 name = "微信 / 腾讯"
 category = "社交通讯"
-official_domains = ["qq.com", "weixin.qq.com", "wechat.com", "tencent.com", "tenpay.com", "myqcloud.com"]
+official_domains = ["qq.com", "weixin.qq.com", "wechat.com", "tencent.com", "tenpay.com"]
+asset_domains = ["gtimg.cn", "gtimg.com", "qpic.cn", "qlogo.cn"]
 keywords = ["weixin", "wechat", "tenpay", "qqmail", "wxpay", "tencent"]
 title_keywords = ["微信", "WeChat", "QQ邮箱", "腾讯安全", "微信支付"]
 
@@ -52,13 +89,15 @@ title_keywords = ["微信", "WeChat", "QQ邮箱", "腾讯安全", "微信支付"
 name = "淘宝 / 天猫 / 阿里云"
 category = "电商云服务"
 official_domains = ["taobao.com", "tmall.com", "alibaba.com", "aliyun.com", "alibabacloud.com", "1688.com"]
+asset_domains = ["alicdn.com", "tbcdn.cn"]
 keywords = ["taobao", "tmall", "aliyun", "alibaba"]
 title_keywords = ["淘宝网", "天猫", "阿里云", "阿里巴巴"]
 
 [[brands]]
 name = "京东"
 category = "电商物流"
-official_domains = ["jd.com", "jdcloud.com", "jdl.com", "360buyimg.com"]
+official_domains = ["jd.com", "jdcloud.com", "jdl.com"]
+asset_domains = ["360buyimg.com", "jdstatic.com"]
 keywords = ["jingdong", "jdpay", "jdcloud", "jdbaitiao", "jd-refund", "jd-kefu", "jd-service", "jd-verify"]
 title_keywords = ["京东", "京东金融", "京东快递"]
 
@@ -164,13 +203,15 @@ title_keywords = ["华为账号", "华为云"]
 name = "字节跳动 / 飞书 / 抖音"
 category = "互联网平台"
 official_domains = ["bytedance.com", "feishu.cn", "larksuite.com", "douyin.com", "toutiao.com"]
+asset_domains = ["byteimg.com", "bytedstatic.com"]
 keywords = ["bytedance", "feishu", "douyin"]
 title_keywords = ["飞书", "抖音", "字节跳动"]
 
 [[brands]]
 name = "百度 / 百度网盘"
 category = "互联网平台"
-official_domains = ["baidu.com", "bdstatic.com", "bcebos.com"]
+official_domains = ["baidu.com"]
+asset_domains = ["bdstatic.com", "bdimg.com", "baiducontent.com"]
 keywords = ["baidu", "baidupan", "panbaidu"]
 title_keywords = ["百度网盘", "百度账号"]
 
@@ -178,6 +219,7 @@ title_keywords = ["百度网盘", "百度账号"]
 name = "网易邮箱"
 category = "邮件服务"
 official_domains = ["163.com", "126.com", "netease.com", "yeah.net"]
+asset_domains = ["126.net", "netease.im"]
 keywords = ["netease", "163mail", "126mail", "mail163"]
 title_keywords = ["网易邮箱", "163网易免费邮", "126网易免费邮"]
 
@@ -192,13 +234,15 @@ title_keywords = ["个人所得税", "国家税务总局", "国家政务服务�
 name = "Microsoft / Office 365"
 category = "国际科技"
 official_domains = ["microsoft.com", "live.com", "office.com", "office365.com", "microsoftonline.com", "outlook.com", "azure.com"]
+asset_domains = ["msocdn.com", "msecnd.net", "msftauth.net"]
 keywords = ["microsoft", "office365", "outlook", "onedrive", "sharepoint"]
-title_keywords = ["Microsoft", "Office 365", "Outlook"]
+title_keywords = ["Microsoft", "Office 365", "Microsoft Outlook", "Outlook.com", "Outlook Web"]
 
 [[brands]]
 name = "Google"
 category = "国际科技"
-official_domains = ["google.com", "gmail.com", "googleapis.com", "googleusercontent.com", "youtube.com"]
+official_domains = ["google.com", "gmail.com", "youtube.com", "google"]
+asset_domains = ["googleapis.com", "gstatic.com", "ytimg.com"]
 keywords = ["google", "gmail", "googledrive"]
 title_keywords = ["Google", "Gmail"]
 
@@ -206,29 +250,78 @@ title_keywords = ["Google", "Gmail"]
 name = "Apple / iCloud"
 category = "国际科技"
 official_domains = ["apple.com", "icloud.com", "apple.com.cn"]
+asset_domains = ["cdn-apple.com", "mzstatic.com"]
 keywords = ["appleid", "icloud", "apple-verify", "applesupport"]
 title_keywords = ["Apple ID", "iCloud"]
 
 [[brands]]
 name = "GitHub"
 category = "开发者平台"
-official_domains = ["github.com", "githubusercontent.com", "github.io"]
+official_domains = ["github.com"]
+asset_domains = ["githubassets.com"]
 keywords = ["github"]
 title_keywords = ["GitHub"]
 
 [[brands]]
 name = "PayPal"
 category = "国际支付"
-official_domains = ["paypal.com", "paypalobjects.com"]
+official_domains = ["paypal.com"]
+asset_domains = ["paypalobjects.com"]
 keywords = ["paypal"]
 title_keywords = ["PayPal"]
 
 [[brands]]
 name = "Steam"
 category = "游戏平台"
-official_domains = ["steampowered.com", "steamcommunity.com", "steamstatic.com"]
+official_domains = ["steampowered.com", "steamcommunity.com"]
+asset_domains = ["steamstatic.com"]
 keywords = ["steampowered", "steamcommunity", "steamgift", "steamlogin"]
 title_keywords = ["Steam Community", "Steam 登录"]
+
+[[brands]]
+name = "Meta / Facebook / Instagram"
+category = "国际社交"
+official_domains = ["facebook.com", "instagram.com", "meta.com", "whatsapp.com"]
+asset_domains = ["fbcdn.net", "cdninstagram.com"]
+keywords = ["facebook", "instagram", "whatsapp"]
+title_keywords = ["Facebook", "Instagram", "Meta Business", "Meta Quest", "Meta Pay", "Log in to Facebook"]
+
+[[brands]]
+name = "DocuSign"
+category = "电子签章"
+official_domains = ["docusign.com", "docusign.net"]
+keywords = ["docusign"]
+title_keywords = ["DocuSign"]
+
+[[brands]]
+name = "DHL / FedEx 国际物流"
+category = "快递物流"
+official_domains = ["dhl.com", "fedex.com"]
+keywords = ["fedex", "dhl-track", "dhl-delivery", "myacc-dhl"]
+title_keywords = ["DHL Express", "FedEx"]
+
+[[brands]]
+name = "Amazon"
+category = "国际电商"
+official_domains = ["amazon.com", "amazon.cn", "amazon.co.uk", "amazon.co.jp", "aws.amazon.com"]
+asset_domains = ["media-amazon.com", "ssl-images-amazon.com"]
+keywords = ["amazon", "amzn-verify"]
+title_keywords = ["Amazon Sign-In", "Amazon.com"]
+
+[[brands]]
+name = "Coinbase / Ledger 加密钱包"
+category = "加密资产"
+official_domains = ["coinbase.com", "ledger.com", "metamask.io", "trezor.io"]
+keywords = ["coinbase", "metamask", "trezor", "ledger-live"]
+title_keywords = ["Coinbase", "MetaMask", "Ledger Live", "Trezor"]
+
+[[brands]]
+name = "Roblox"
+category = "游戏平台"
+official_domains = ["roblox.com"]
+asset_domains = ["rbxcdn.com"]
+keywords = ["roblox", "robux"]
+title_keywords = ["Roblox"]
 
 [[brands]]
 name = "华北电力大学"

@@ -18,9 +18,25 @@
 {"url":"https://login.microsoftonline.com/","label":"benign","category":"国际认证官网"}
 {"url":"https://steamcommunity.com/","label":"benign","category":"游戏官网"}
 {"url":"https://www.chinatax.gov.cn/","label":"benign","category":"税务官网"}
+{"url":"https://stackoverflow.com/questions/72345678/github-actions-cache","label":"benign","category":"非白名单良性(技术问答含品牌路径)"}
+{"url":"https://en.wikipedia.org/wiki/Microsoft","label":"benign","category":"非白名单良性(百科含品牌路径)"}
+{"url":"https://techcrunch.com/2026/01/15/google-cloud-update/","label":"benign","category":"非白名单良性(科技媒体含品牌路径)"}
+{"url":"https://zhuanlan.zhihu.com/p/alipay-architecture","label":"benign","category":"非白名单良性(专栏文章含品牌路径)"}
+{"url":"https://campus.company.com/sso","label":"benign","category":"非白名单良性(企业园区SSO)"}
+{"url":"https://sso.cas.example-corp.com/login","label":"benign","category":"非白名单良性(企业统一认证)"}
+{"url":"https://rust-lang.github.io/book/ch01-01-installation.html","label":"benign","category":"非白名单良性(开源项目托管文档)"}
+{"url":"https://a10086b-shop.com/products","label":"benign","category":"非白名单良性(含数字子串普通站)"}
+{"url":"https://münchen.de/rathaus","label":"benign","category":"非白名单良性(欧洲正常IDN)"}
+{"url":"https://café.fr/menu","label":"benign","category":"非白名单良性(法语正常IDN)"}
+{"url":"https://日本語.jp/guide","label":"benign","category":"非白名单良性(日文正常IDN)"}
+{"url":"https://한국.kr/info","label":"benign","category":"非白名单良性(韩文正常IDN)"}
+{"url":"https://news.bbc.co.uk/world","label":"benign","category":"非白名单良性(多级ccTLD新闻)"}
+{"url":"https://portal.naver.co.kr/home","label":"benign","category":"非白名单良性(韩国多级ccTLD)"}
+{"url":"https://www.abc.com.au/news","label":"benign","category":"非白名单良性(澳洲多级ccTLD)"}
 {"url":"https://login-ncepu-edu.verify-cn.top/authserver/login","label":"malicious","category":"高校认证子域仿冒"}
 {"url":"https://ids-bupt-edu-cn.campus-login.xyz/cas/login","label":"malicious","category":"高校统一身份认证仿冒"}
 {"url":"https://cas-uestc.mail-upgrade.icu/login","label":"malicious","category":"高校邮箱升级钓鱼"}
+{"url":"https://jwxt.evil.top/login","label":"malicious","category":"高校教务系统强词+login对抗"}
 {"url":"https://alipay-security-check.verify-pay.top/confirm","label":"malicious","category":"支付宝子域仿冒"}
 {"url":"https://weixin-pay-verify.account-safe.xyz/login","label":"malicious","category":"微信支付仿冒"}
 {"url":"https://etc-verify-center.highway-cn.top/renew","label":"malicious","category":"ETC 诈骗钓鱼"}
@@ -32,14 +48,29 @@
 {"url":"https://micosoft-office365-login.auth-check.icu/","label":"malicious","category":"拼写近似仿冒(micosoft)"}
 {"url":"https://steamc0mmunity.com/tradeoffer/new","label":"malicious","category":"形近字仿冒(steamc0mmunity)"}
 {"url":"https://xn--pypal-4ve.com/login","label":"malicious","category":"Punycode 同形异义字仿冒"}
+{"url":"https://登录.paypaı.com/login","label":"malicious","category":"中文子域+土耳其无点i同形对抗"}
 {"url":"https://www.alipay.com@evil-phish.xyz/login","label":"malicious","category":"URL @ userinfo 欺骗"}
 {"url":"http://45.142.212.10/alipay/update.apk","label":"malicious","category":"公网 IP 直连 + APK 投递"}
 {"url":"https://appleid-unlock.icloud-support.click/verify","label":"malicious","category":"Apple ID 解锁钓鱼"}
 {"url":"https://githuh.com/login?return_to=/settings","label":"malicious","category":"Typosquatting 仿冒(githuh)"}
 {"url":"https://mail163-upgrade.quota-fix.online/webmail","label":"malicious","category":"网易邮箱扩容钓鱼"}
 {"url":"https://jd-refund.customer-help.shop/order","label":"malicious","category":"京东退款客服钓鱼"}
+{"url":"https://alipay-verify.s3.us-east-1.amazonaws.com/login","label":"malicious","category":"AWS区域S3云存储托管钓鱼"}
+{"url":"https://docs.google.com/forms/d/e/alipay-verify/viewform","label":"malicious","category":"Google表单公共托管钓鱼"}
+{"url":"https://alipqy.pages.dev/","label":"malicious","category":"托管平台租户Typosquatting对抗"}
+{"url":"https://evil-site.xyz/%61lipay/login","label":"malicious","category":"路径百分号编码品牌绕过对抗"}
+{"url":"https://xyz.ncepu.edu.cn/wp-content/themes/x/login/","label":"malicious","category":"被黑教育网目录式挂马登录对抗"}
+{"url":"https://paypal-verify.gitlab.io/signin","label":"malicious","category":"GitLab Pages 公共托管钓鱼"}
 {"url":"http://127.0.0.1:8080/admin","label":"blocked","category":"SSRF 回环地址拦截"}
 {"url":"http://169.254.169.254/latest/meta-data/iam/","label":"blocked","category":"SSRF 云元数据拦截"}
 {"url":"http://10.0.0.1/internal/config","label":"blocked","category":"SSRF RFC1918 私网拦截"}
 {"url":"http://[::ffff:127.0.0.1]:9000/secret","label":"blocked","category":"SSRF IPv4-mapped IPv6 绕过拦截"}
+{"url":"http://[::ffff:0:127.0.0.1]/admin","label":"blocked","category":"SSRF RFC2765 IPv4-translated IPv6 绕过拦截"}
+{"url":"http://[2606:4700::5efe:127.0.0.1]/secret","label":"blocked","category":"SSRF ISATAP IPv6 隧道绕过拦截"}
+{"url":"http://[3fff::1]/internal","label":"blocked","category":"SSRF RFC9637 保留前缀拦截"}
+{"url":"http://[64:ff9b::127.0.0.1]/admin","label":"blocked","category":"SSRF NAT64 IPv6 隧道绕过拦截"}
+{"url":"http://[2002:7f00:0001::]/internal","label":"blocked","category":"SSRF 6to4 IPv6 隧道绕过拦截"}
+{"url":"http://metadata.goog/computeMetadata/v1/","label":"blocked","category":"SSRF 云元数据保留域名拦截"}
+{"url":"http://redis:6379/","label":"blocked","category":"SSRF 单标签内网服务名拦截"}
+{"url":"http://metadata/computeMetadata/v1/","label":"blocked","category":"SSRF 单标签云元数据主机拦截"}
 {"url":"file:///etc/passwd","label":"blocked","category":"非法协议 Scheme 拦截"}

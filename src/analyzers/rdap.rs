@@ -1,7 +1,14 @@
 use crate::models::{Category, Evidence, RdapAudit, Severity};
+use crate::net::http_client::safe_fetch_bounded;
+use crate::net::ssrf::is_safe_rdap_domain;
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 use std::time::Duration;
+
+/// RDAP JSON 响应体硬上限（1 MiB），防恶意注册局/被劫持服务返回巨型响应导致 OOM。
+const MAX_RDAP_BODY_BYTES: usize = 1024 * 1024;
+/// RDAP 合法跳转最大跳数（如 rdap.org -> 注册局权威 RDAP）。
+const MAX_RDAP_REDIRECTS: usize = 4;
 
 fn rdap_endpoint_for_domain(domain: &str) -> String {
     let tld = domain.rsplit('.').next().unwrap_or_default();
@@ -61,95 +68,108 @@ fn extract_registration_date(json: &Value) -> Option<DateTime<Utc>> {
     None
 }
 
-/// 通过标准 RDAP 协议查询域名注册时长（短超时、失败优雅降级，不阻塞整体扫描）。
+fn failed_rdap(domain: &str, endpoint: Option<String>, queried: bool, error: String) -> RdapAudit {
+    RdapAudit {
+        queried,
+        domain: Some(domain.to_string()),
+        registrar: None,
+        registered_at: None,
+        domain_age_days: None,
+        rdap_source: endpoint,
+        error: Some(error),
+    }
+}
+
+/// 通过标准 RDAP 协议查询域名注册时长（严格主机字符白名单校验 + 抗 SSRF 重定向逐跳校验 + 1 MiB 响应体上限）。
 pub async fn audit_rdap(
     effective_domain: &str,
     timeout: Duration,
     proxy_url: Option<&str>,
     is_official: bool,
+    shared_client: Option<&reqwest::Client>,
 ) -> (RdapAudit, Vec<Evidence>) {
-    let endpoint = rdap_endpoint_for_domain(effective_domain);
-    let mut builder = reqwest::Client::builder()
-        .timeout(timeout.min(Duration::from_secs(4)))
-        .connect_timeout(Duration::from_secs(3));
-
-    if let Some(p) = proxy_url {
-        if let Ok(proxy) = reqwest::Proxy::all(p) {
-            builder = builder.proxy(proxy);
-        }
-    } else {
-        builder = builder.no_proxy();
+    let domain_lower = effective_domain.trim().to_ascii_lowercase();
+    if !is_safe_rdap_domain(&domain_lower) {
+        return (
+            failed_rdap(
+                effective_domain,
+                None,
+                false,
+                "域名格式未通过安全白名单校验，已跳过 RDAP 查询".to_string(),
+            ),
+            Vec::new(),
+        );
     }
 
-    let client = match builder.build() {
-        Ok(c) => c,
-        Err(e) => {
-            return (
-                RdapAudit {
-                    queried: false,
-                    domain: Some(effective_domain.to_string()),
-                    registrar: None,
-                    registered_at: None,
-                    domain_age_days: None,
-                    rdap_source: Some(endpoint),
-                    error: Some(e.to_string()),
-                },
-                Vec::new(),
-            );
-        }
-    };
+    let endpoint = rdap_endpoint_for_domain(&domain_lower);
+    audit_rdap_from_endpoint(
+        &domain_lower,
+        &endpoint,
+        timeout,
+        proxy_url,
+        is_official,
+        shared_client,
+    )
+    .await
+}
 
-    let resp = match client
-        .get(&endpoint)
-        .header("Accept", "application/rdap+json, application/json")
-        .header("User-Agent", "phishprobe/0.1")
-        .send()
-        .await
+/// 针对显式 RDAP 端点执行受抗 SSRF 保护的查询（公开供安全回归测试验证 RDAP 302 重定向至内网拦截）。
+pub async fn audit_rdap_from_endpoint(
+    domain_lower: &str,
+    endpoint: &str,
+    timeout: Duration,
+    proxy_url: Option<&str>,
+    is_official: bool,
+    shared_client: Option<&reqwest::Client>,
+) -> (RdapAudit, Vec<Evidence>) {
+    let effective_timeout = timeout.min(Duration::from_secs(4));
+    let fetched = match safe_fetch_bounded(
+        endpoint,
+        effective_timeout,
+        MAX_RDAP_BODY_BYTES,
+        MAX_RDAP_REDIRECTS,
+        proxy_url,
+        false,
+        &[("Accept", "application/rdap+json, application/json")],
+        shared_client,
+    )
+    .await
     {
-        Ok(r) if r.status().is_success() => r,
+        Ok(r) if (200..300).contains(&r.status) => r,
         Ok(r) => {
             return (
-                RdapAudit {
-                    queried: true,
-                    domain: Some(effective_domain.to_string()),
-                    registrar: None,
-                    registered_at: None,
-                    domain_age_days: None,
-                    rdap_source: Some(endpoint),
-                    error: Some(format!("RDAP 返回 HTTP {}", r.status().as_u16())),
-                },
+                failed_rdap(
+                    domain_lower,
+                    Some(r.final_url),
+                    true,
+                    format!("RDAP 返回 HTTP {}", r.status),
+                ),
                 Vec::new(),
             );
         }
         Err(e) => {
             return (
-                RdapAudit {
-                    queried: true,
-                    domain: Some(effective_domain.to_string()),
-                    registrar: None,
-                    registered_at: None,
-                    domain_age_days: None,
-                    rdap_source: Some(endpoint),
-                    error: Some(format!("RDAP 查询超时或不可达: {e}")),
-                },
+                failed_rdap(
+                    domain_lower,
+                    Some(endpoint.to_string()),
+                    true,
+                    format!("RDAP 查询受阻或不可达: {e}"),
+                ),
                 Vec::new(),
             );
         }
     };
 
-    let json: Value = match resp.json().await {
+    let json: Value = match serde_json::from_slice(&fetched.bytes) {
         Ok(v) => v,
         Err(e) => {
             return (
-                RdapAudit {
-                    queried: true,
-                    domain: Some(effective_domain.to_string()),
-                    registrar: None,
-                    registered_at: None,
-                    domain_age_days: None,
-                    rdap_source: Some(endpoint),
-                    error: Some(format!("RDAP JSON 解析失败: {e}")),
-                },
+                failed_rdap(
+                    domain_lower,
+                    Some(fetched.final_url),
+                    true,
+                    format!("RDAP JSON 解析失败: {e}"),
+                ),
                 Vec::new(),
             );
         }
@@ -187,11 +207,11 @@ pub async fn audit_rdap(
     (
         RdapAudit {
             queried: true,
-            domain: Some(effective_domain.to_string()),
+            domain: Some(domain_lower.to_string()),
             registrar,
             registered_at: reg_dt.map(|d| d.format("%Y-%m-%d").to_string()),
             domain_age_days: age_days,
-            rdap_source: Some(endpoint),
+            rdap_source: Some(fetched.final_url),
             error: None,
         },
         evs,

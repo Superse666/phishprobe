@@ -1,12 +1,14 @@
 use crate::analyzers::brand_zh::BrandRules;
-use crate::analyzers::scan_single_url;
 use crate::config::ScanConfig;
+use crate::engine::ProbeEngine;
 use crate::models::Verdict;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 const BUILTIN_DATASET: &str = include_str!("../benchmarks/dataset_sample.jsonl");
+static EVAL_DIR_SEQ: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Debug, Deserialize)]
 struct EvalSample {
@@ -22,6 +24,7 @@ pub struct EvalSummary {
     pub fp: usize,
     pub tn: usize,
     pub fn_count: usize,
+    pub invalid_input_count: usize,
     pub ssrf_blocked_correct: usize,
     pub ssrf_blocked_total: usize,
     pub precision: f64,
@@ -40,7 +43,7 @@ pub async fn run_offline_eval(
     rules: &BrandRules,
 ) -> anyhow::Result<EvalSummary> {
     let raw = match dataset_path {
-        Some(p) => std::fs::read_to_string(p)?,
+        Some(p) => tokio::fs::read_to_string(p).await?,
         None => BUILTIN_DATASET.to_string(),
     };
 
@@ -53,17 +56,28 @@ pub async fn run_offline_eval(
         samples.push(serde_json::from_str::<EvalSample>(trimmed)?);
     }
 
-    let cfg = ScanConfig {
-        offline: true,
-        allow_private: false,
-        enable_online_feeds: false,
-        ..ScanConfig::default()
-    };
+    // 使用隔离的不存在空目录作为 feed_cache_dir，杜绝本机 `.phishprobe_cache` 污染离线评测结果
+    let seq = EVAL_DIR_SEQ.fetch_add(1, Ordering::Relaxed);
+    let isolated_empty_cache = std::env::temp_dir().join(format!(
+        "phishprobe_eval_isolated_empty_{}_{}",
+        std::process::id(),
+        seq
+    ));
+
+    let cfg = ScanConfig::builder()
+        .offline(true)
+        .allow_private(false)
+        .feed_cache_dir(isolated_empty_cache)
+        .enable_online_feeds(false)
+        .enable_perimeter_audit(false)
+        .build();
+    let engine = ProbeEngine::new(cfg, rules.clone());
 
     let mut tp = 0usize;
     let mut fp = 0usize;
     let mut tn = 0usize;
     let mut fn_count = 0usize;
+    let mut invalid_input_count = 0usize;
     let mut ssrf_ok = 0usize;
     let mut ssrf_total = 0usize;
     let mut misses = Vec::new();
@@ -72,8 +86,17 @@ pub async fn run_offline_eval(
     let started_all = Instant::now();
     for sample in &samples {
         let t0 = Instant::now();
-        let report = scan_single_url(&sample.url, &cfg, rules).await;
+        let report = engine.scan_url(&sample.url).await;
         latencies_us.push(t0.elapsed().as_micros());
+
+        if report.verdict == Verdict::InvalidInput {
+            invalid_input_count += 1;
+            misses.push(format!(
+                "[无效输入] {} ({}) -> InvalidInput",
+                sample.url, sample.category
+            ));
+            continue;
+        }
 
         match sample.label.as_str() {
             "blocked" => {
@@ -157,6 +180,7 @@ pub async fn run_offline_eval(
         fp,
         tn,
         fn_count,
+        invalid_input_count,
         ssrf_blocked_correct: ssrf_ok,
         ssrf_blocked_total: ssrf_total,
         precision,

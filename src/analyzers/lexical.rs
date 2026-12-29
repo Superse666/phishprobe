@@ -46,49 +46,102 @@ pub fn shannon_entropy(s: &str) -> f64 {
         .sum()
 }
 
-/// 检测域名 Unicode 解码后是否存在混排文字脚本（如西里尔/希腊字母伪装拉丁字母）。
-fn detect_mixed_script_homograph(host_ascii: &str) -> Option<(String, &'static str)> {
-    let (decoded, _res) = idna::domain_to_unicode(host_ascii);
-    let has_punycode = host_ascii
-        .split('.')
-        .any(|lbl| lbl.to_ascii_lowercase().starts_with("xn--"));
+/// 识别高频用于冒充 ASCII 拉丁字母的非 ASCII 同形混淆符（如土耳其无点 `ı`、IPA `ɑ`/`ɡ`、小型大写字母等），
+/// 同时不误伤德/法/西/北欧等常规带变音符号字母（如 `ä ö ü é ç ñ å ø`）。
+fn is_high_risk_latin_confusable(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{0131}' // ı (dotless i, e.g. paypaı)
+            | '\u{0237}' // ȷ (dotless j)
+            | '\u{0251}' // ɑ (IPA alpha)
+            | '\u{0261}' // ɡ (IPA script g)
+            | '\u{0269}' // ɩ
+            | '\u{026A}' // ɪ
+            | '\u{0280}' // ʀ
+            | '\u{028B}' // ʋ
+            | '\u{029F}' // ʟ
+            | '\u{0501}' // ԁ (Cyrillic Komi de)
+            | '\u{1D00}'..='\u{1D2B}' // Phonetic Extensions small caps (ᴀ..ᴫ)
+            | '\u{FF21}'..='\u{FF3A}' // Fullwidth A-Z
+            | '\u{FF41}'..='\u{FF5A}' // Fullwidth a-z
+    )
+}
 
-    let mut has_latin = false;
-    let mut has_cyrillic = false;
-    let mut has_greek = false;
-    let mut has_han = false;
+/// 按 DNS Label 逐级检测 Unicode 脚本混排与视觉同形字：
+/// - 封堵“中文子域 + 拉丁/非拉丁混淆主域”绕过（例如 `登录.paypaı.com`）；
+/// - 避免误伤正常欧洲（如 `münchen.de`、`café.fr`）与中日韩（`日本語.jp`、`한국.kr`、`中文.cn`）IDN 域名。
+fn detect_mixed_script_homograph(host_ascii: &str) -> Option<(String, &'static str, bool)> {
+    let (full_decoded, _) = idna::domain_to_unicode(host_ascii);
 
-    for ch in decoded.chars() {
-        if !ch.is_alphabetic() {
+    for raw_label in host_ascii.split('.') {
+        if raw_label.is_empty() {
             continue;
         }
-        let code = ch as u32;
-        if ch.is_ascii_alphabetic() || (0x00C0..=0x024F).contains(&code) {
-            has_latin = true;
-        } else if (0x0400..=0x052F).contains(&code) {
-            has_cyrillic = true;
-        } else if (0x0370..=0x03FF).contains(&code) {
-            has_greek = true;
-        } else if (0x4E00..=0x9FFF).contains(&code) {
-            has_han = true;
+        let is_puny = raw_label.to_ascii_lowercase().starts_with("xn--");
+        let (label_dec, _) = idna::domain_to_unicode(raw_label);
+
+        let mut has_ascii_latin = false;
+        let mut has_latin_confusable = false;
+        let mut has_cyrillic = false;
+        let mut has_greek = false;
+        let mut has_cjk = false;
+        let mut has_other_script = false;
+
+        for ch in label_dec.chars() {
+            if !ch.is_alphabetic() {
+                continue;
+            }
+            let code = ch as u32;
+            if ch.is_ascii_alphabetic() {
+                has_ascii_latin = true;
+            } else if is_high_risk_latin_confusable(ch) {
+                has_latin_confusable = true;
+            } else if (0x00C0..=0x024F).contains(&code) {
+                // 常规欧洲拉丁扩展变音字母（ä, ö, ü, é, ç, ñ 等）
+            } else if (0x0400..=0x052F).contains(&code) {
+                has_cyrillic = true;
+            } else if (0x0370..=0x03FF).contains(&code) {
+                has_greek = true;
+            } else if (0x4E00..=0x9FFF).contains(&code)
+                || (0x3400..=0x4DBF).contains(&code)
+                || (0x3040..=0x30FF).contains(&code)
+                || (0xAC00..=0xD7AF).contains(&code)
+                || (0x1100..=0x11FF).contains(&code)
+            {
+                has_cjk = true;
+            } else {
+                has_other_script = true;
+            }
+        }
+
+        // 1. 同一 Label 内 ASCII 拉丁字母与西里尔/希腊/高危拉丁同形字混排（经典 IDN 同形仿冒）
+        if has_ascii_latin && (has_cyrillic || has_greek || has_latin_confusable) {
+            return Some((
+                full_decoded,
+                "单个域名标签内出现拉丁字母与西里尔/希腊或高危形近 Unicode 混排（经典 IDN 同形异义字仿冒）",
+                true,
+            ));
+        }
+
+        // 2. Punycode 标签含西里尔/希腊或高危形近字符（覆盖全西里尔伪装如 `аррӏе.com`）
+        if is_puny && (has_cyrillic || has_greek || has_latin_confusable) {
+            return Some((
+                full_decoded,
+                "Punycode 标签包含西里尔/希腊或高危视觉同形字符",
+                true,
+            ));
+        }
+
+        // 3. 同一标签内混排非 CJK 的其他异构脚本（如拉丁 + 阿拉伯/希伯来/亚美尼亚）
+        if has_ascii_latin && has_other_script && !has_cjk {
+            return Some((
+                full_decoded,
+                "单个域名标签内存在跨文字脚本混排，需警惕视觉同形字欺骗",
+                false,
+            ));
         }
     }
 
-    if has_latin && (has_cyrillic || has_greek) {
-        return Some((
-            decoded,
-            "拉丁字母与西里尔/希腊字母混排（经典 IDN 同形异义字仿冒）",
-        ));
-    }
-    if has_punycode && (has_cyrillic || has_greek) {
-        return Some((decoded, "Punycode 编码包含西里尔/希腊高仿同形字符"));
-    }
-    if has_punycode && !has_han {
-        return Some((
-            decoded,
-            "域名包含非中文 Punycode (xn--) 编码，需警惕视觉同形字欺骗",
-        ));
-    }
     None
 }
 
@@ -128,17 +181,16 @@ pub fn analyze_lexical(url: &Url, rules: &BrandRules, is_official_brand: bool) -
         ));
     }
 
-    // 3. IDN / Punycode 同形异义字检测
-    if let Some((decoded, reason)) = detect_mixed_script_homograph(&host) {
-        let is_mixed = reason.contains("混排") || reason.contains("西里尔");
+    // 3. 逐 Label IDN / Punycode 同形异义字检测
+    if let Some((decoded, reason, high_risk)) = detect_mixed_script_homograph(&host) {
         evs.push(Evidence::new(
             Category::Lexical,
-            if is_mixed {
+            if high_risk {
                 Severity::High
             } else {
                 Severity::Medium
             },
-            if is_mixed { 34 } else { 22 },
+            if high_risk { 34 } else { 22 },
             "检测到 IDN / Punycode 同形异义字风险",
             reason,
             Some(format!("{host} -> {decoded}")),
@@ -268,18 +320,31 @@ pub fn analyze_lexical(url: &Url, rules: &BrandRules, is_official_brand: bool) -
         }
     }
 
-    // 9. 明文 HTTP 且包含认证敏感词
-    if url.scheme() == "http" && !is_official_brand {
+    // 9. 明文 HTTP 且包含认证敏感词（官方域明文登录降级亦给出低分提示而非静默跳过）
+    if url.scheme() == "http" {
         let has_login = PHISH_PATH_TOKENS
             .iter()
             .any(|tok| path_and_query.contains(tok));
         if has_login {
+            let (sev, score, detail) = if is_official_brand {
+                (
+                    Severity::Low,
+                    8,
+                    "链接使用明文 HTTP 指向官方登录路径，存在中间人降级劫持风险，建议强制改用 HTTPS。",
+                )
+            } else {
+                (
+                    Severity::Medium,
+                    14,
+                    "链接包含登录或校验语义，却使用明文 HTTP 传输，极易泄露凭据或属于简陋钓鱼页。",
+                )
+            };
             evs.push(Evidence::new(
                 Category::Tls,
-                Severity::Medium,
-                14,
+                sev,
+                score,
                 "认证/敏感页面未启用 HTTPS 加密",
-                "链接包含登录或校验语义，却使用明文 HTTP 传输，极易泄露凭据或属于简陋钓鱼页。",
+                detail,
                 Some("http://".to_string()),
             ));
         }
@@ -293,7 +358,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn catches_userinfo_and_punycode() {
+    fn catches_userinfo_punycode_and_han_subdomain_homograph_bypass() {
         let rules = BrandRules::builtin();
         let u1 = Url::parse("https://www.alipay.com@evil-phish.xyz/login").unwrap();
         let e1 = analyze_lexical(&u1, &rules, false);
@@ -302,5 +367,32 @@ mod tests {
         let u2 = Url::parse("https://xn--pypal-4ve.com/login").unwrap();
         let e2 = analyze_lexical(&u2, &rules, false);
         assert!(e2.iter().any(|e| e.title.contains("Punycode")));
+
+        // 中文子域 + 土耳其无点 ı 混排主域（`登录.paypaı.com`）绝不能被汉字豁免绕过！
+        let u3 = Url::parse("https://登录.paypa\u{0131}.com/login").unwrap();
+        let e3 = analyze_lexical(&u3, &rules, false);
+        assert!(
+            e3.iter()
+                .any(|e| e.title.contains("同形异义字") && e.score >= 30),
+            "han subdomain + dotless-i must be caught: {e3:?}"
+        );
+    }
+
+    #[test]
+    fn avoids_false_positives_on_legitimate_european_and_cjk_idn() {
+        let rules = BrandRules::builtin();
+        for legit in [
+            "https://münchen.de/",
+            "https://café.fr/menu",
+            "https://日本語.jp/",
+            "https://한국.kr/",
+        ] {
+            let u = Url::parse(legit).unwrap();
+            let evs = analyze_lexical(&u, &rules, false);
+            assert!(
+                !evs.iter().any(|e| e.title.contains("同形异义字")),
+                "legitimate IDN {legit} must not trigger homograph FP: {evs:?}"
+            );
+        }
     }
 }

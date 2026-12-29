@@ -4,31 +4,41 @@ use std::collections::BTreeMap;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "UPPERCASE")]
 pub enum Verdict {
+    /// 未发现风险（不代表绝对安全，需结合 `coverage` 覆盖度判断）
     Safe,
     Suspicious,
     High,
     Critical,
+    /// 命中抗 SSRF / 协议白名单阻断
     Blocked,
+    /// 在线模式无法连通目标（DNS 失败 / 超时 / 拒连），不能误判为安全
+    Unreachable,
+    /// 用户输入语法无效、超长或含非法控制字符，区别于 SSRF 阻断
+    InvalidInput,
 }
 
 impl Verdict {
     pub fn zh_label(self) -> &'static str {
         match self {
-            Verdict::Safe => "安全",
+            Verdict::Safe => "未发现风险",
             Verdict::Suspicious => "可疑",
             Verdict::High => "高危",
             Verdict::Critical => "极高危",
             Verdict::Blocked => "已阻断 (SSRF/协议拦截)",
+            Verdict::Unreachable => "无法检测 (目标不可达)",
+            Verdict::InvalidInput => "输入无效",
         }
     }
 
     pub fn code(self) -> &'static str {
         match self {
-            Verdict::Safe => "SAFE",
+            Verdict::Safe => "NO_RISK_FOUND",
             Verdict::Suspicious => "SUSPICIOUS",
             Verdict::High => "HIGH",
             Verdict::Critical => "CRITICAL",
             Verdict::Blocked => "BLOCKED",
+            Verdict::Unreachable => "UNREACHABLE",
+            Verdict::InvalidInput => "INVALID_INPUT",
         }
     }
 
@@ -62,7 +72,7 @@ impl Severity {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Category {
     Ssrf,
@@ -73,6 +83,7 @@ pub enum Category {
     Rdap,
     HtmlContent,
     ThreatFeed,
+    Perimeter,
 }
 
 impl Category {
@@ -86,6 +97,7 @@ impl Category {
             Category::Rdap => "域名注册年龄",
             Category::HtmlContent => "页面凭据嗅探",
             Category::ThreatFeed => "威胁情报库",
+            Category::Perimeter => "周边安全策略",
         }
     }
 
@@ -99,8 +111,34 @@ impl Category {
             Category::Rdap => "rdap",
             Category::HtmlContent => "html",
             Category::ThreatFeed => "feeds",
+            Category::Perimeter => "perimeter",
         }
     }
+
+    /// 各维度的单维风险分封顶值，防止同类弱信号叠加导致评分失真。
+    pub fn score_cap(self) -> u8 {
+        match self {
+            Category::Ssrf => 100,
+            Category::Lexical => 55,
+            Category::BrandImpersonation => 65,
+            Category::Redirect => 30,
+            Category::Tls => 45,
+            Category::Rdap => 30,
+            Category::HtmlContent => 65,
+            Category::ThreatFeed => 70,
+            Category::Perimeter => 20,
+        }
+    }
+}
+
+/// 明确告知用户本次检测实际完成了哪些维度，杜绝离线静态检查或断网时的“虚假安全感”。
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ScanCoverage {
+    pub completed_checks: u8,
+    pub total_checks: u8,
+    pub summary: String,
+    pub completed_names: Vec<String>,
+    pub skipped_names: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -224,6 +262,84 @@ pub struct FeedAudit {
     pub checked_sources: Vec<String>,
     pub hits: Vec<FeedHit>,
     pub notes: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cache_age_hours: Option<u64>,
+    pub cache_stale: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum PerimeterGrade {
+    A,
+    B,
+    C,
+    D,
+}
+
+impl PerimeterGrade {
+    pub fn code(self) -> &'static str {
+        match self {
+            PerimeterGrade::A => "A",
+            PerimeterGrade::B => "B",
+            PerimeterGrade::C => "C",
+            PerimeterGrade::D => "D",
+        }
+    }
+
+    pub fn zh_label(self) -> &'static str {
+        match self {
+            PerimeterGrade::A => "加固良好",
+            PerimeterGrade::B => "基线达标",
+            PerimeterGrade::C => "存在缺失",
+            PerimeterGrade::D => "防护薄弱",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HeaderCheck {
+    pub name: String,
+    pub present: bool,
+    pub healthy: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PerimeterFinding {
+    pub owasp_ref: String,
+    pub severity: Severity,
+    pub title: String,
+    pub detail: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub artifact: Option<String>,
+}
+
+/// OWASP Top 10:2025 被动 Web 周边安全审计结果（零额外侵入发包，与钓鱼威胁分清晰解耦）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PerimeterAudit {
+    pub grade: PerimeterGrade,
+    pub posture_score: u8,
+    pub headers: Vec<HeaderCheck>,
+    pub insecure_session_cookies: Vec<String>,
+    pub missing_sri_scripts: Vec<String>,
+    pub sourcemap_refs: Vec<String>,
+    pub stack_trace_leaks: Vec<String>,
+    pub findings: Vec<PerimeterFinding>,
+    pub unverified_scope_note: String,
+}
+
+/// 网站类型画像（基于域名/品牌/URL 语义/HTML Meta 与响应头的零外部依赖多信号分类）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SiteProfile {
+    pub primary_type: String,
+    pub sub_tags: Vec<String>,
+    pub confidence: u8,
+    pub signals: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tech_stack: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -240,16 +356,23 @@ pub struct ScanReport {
     pub verdict: Verdict,
     pub risk_score: u8,
     pub duration_ms: u64,
+    pub coverage: ScanCoverage,
     pub category_scores: BTreeMap<String, u8>,
     pub hops: Vec<HopRecord>,
     pub evidences: Vec<Evidence>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub site_profile: Option<SiteProfile>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tls: Option<TlsAudit>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rdap: Option<RdapAudit>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub html: Option<HtmlAudit>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub perimeter: Option<PerimeterAudit>,
     pub feeds: FeedAudit,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -262,6 +385,8 @@ pub struct BatchReport {
     pub high_count: usize,
     pub critical_count: usize,
     pub blocked_count: usize,
+    pub unreachable_count: usize,
+    pub invalid_count: usize,
     pub total_duration_ms: u64,
     pub p50_ms: u64,
     pub p95_ms: u64,
