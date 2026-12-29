@@ -2,7 +2,7 @@
 
 <img src="https://cdn.jsdelivr.net/gh/Superse666/phishprobe@main/docs/assets/logo.webp" alt="phishprobe logo" width="116" height="116" />
 
-<h1>phishprobe</h1>
+<h1>链盾 · phishprobe</h1>
 
 <p><strong>单文件异步 URL 安全体检、网站类型画像、中文反钓鱼与 OWASP 2025 被动周边审计引擎</strong></p>
 <p><sub>Rust · Tokio · Anti-SSRF &amp; IPv6 Tunnel Defense · Native rustls X.509 · OWASP 2025 Perimeter · Cross-Platform Desktop &amp; Android · Hardened MCP</sub></p>
@@ -25,7 +25,7 @@
 
 ---
 
-**`phishprobe` v0.3.0** 是基于 **Rust（`tokio` + `rustls` + `webpki-roots`，零 OpenSSL 外部依赖）** 构建的 URL 安全体检与中文反钓鱼取证引擎，覆盖 **Windows / Linux / macOS 三端 CLI 与独立桌面工作台、Android 原生 APK（含 Termux CLI）** 以及 **支持不可信数据清洗与边界标记的异步 MCP Server**。
+**链盾（`phishprobe`）v0.3.0** 是基于 **Rust（`tokio` + `rustls` + `webpki-roots`，零 OpenSSL 外部依赖）** 构建的 URL 安全体检与中文反钓鱼取证引擎，覆盖 **Windows / Linux / macOS 三端 CLI 与独立桌面工作台、Android 原生 APK（含 Termux CLI）** 以及 **支持不可信数据清洗与边界标记的异步 MCP Server**。
 
 ### 核心能力
 
