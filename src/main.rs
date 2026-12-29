@@ -1,25 +1,26 @@
 use anyhow::Result;
-use chrono::Utc;
 use clap::{Parser, Subcommand};
-use futures::stream::{self, StreamExt};
+use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 use phishprobe::analyzers::brand_zh::BrandRules;
 use phishprobe::analyzers::feeds::update_urlhaus_feed;
-use phishprobe::analyzers::scan_single_url;
-use phishprobe::config::ScanConfig;
+use phishprobe::config::{
+    default_cache_dir, default_report_dir, detect_system_proxy, ScanConfig, MAX_URL_LENGTH,
+};
+use phishprobe::engine::ProbeEngine;
 use phishprobe::eval::run_offline_eval;
 use phishprobe::mcp::run_mcp_stdio;
-use phishprobe::models::{BatchReport, Verdict};
 use phishprobe::report::html::{render_batch_html, render_single_html};
 use phishprobe::report::terminal::{render_batch_summary, render_terminal_report};
+use phishprobe::web::browser::open_in_default_browser;
+use phishprobe::web::start_local_server;
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 #[derive(Parser, Debug)]
 #[command(
     name = "phishprobe",
     version,
-    about = "单文件异步 URL 安全体检与中文反钓鱼取证引擎（抗 SSRF/DNS Rebinding + 五维并发审计 + MCP）"
+    about = "单文件异步 URL 安全体检、中文反钓鱼与 OWASP 2025 被动周边审计引擎（抗 SSRF/IPv6隧道 + 五维并发 + MCP）"
 )]
 struct Cli {
     /// 可选：禁用终端彩色输出
@@ -30,9 +31,9 @@ struct Cli {
     #[arg(long, global = true)]
     rules: Option<PathBuf>,
 
-    /// 可选：离线威胁情报缓存目录
-    #[arg(long, global = true, default_value = ".phishprobe_cache")]
-    cache_dir: PathBuf,
+    /// 可选：离线威胁情报缓存目录（默认使用跨平台用户缓存目录或便携目录）
+    #[arg(long, global = true)]
+    cache_dir: Option<PathBuf>,
 
     #[command(subcommand)]
     command: Commands,
@@ -40,7 +41,7 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Commands {
-    /// 对单个 URL 执行五维安全体检并输出可解释证据链
+    /// 对单个 URL 执行五维安全体检与 OWASP 2025 被动周边审计
     Scan {
         /// 待体检的目标网址
         url: String,
@@ -48,6 +49,10 @@ enum Commands {
         /// 离线零发包模式（仅运行 SSRF 预检、词法/同形字、中文品牌规则与本地缓存情报）
         #[arg(long)]
         offline: bool,
+
+        /// 关闭 OWASP 2025 被动 Web 周边安全头审计
+        #[arg(long)]
+        no_perimeter: bool,
 
         /// 仅限本地靶场测试：允许访问回环与私有内网 IP（默认严格拦截 SSRF）
         #[arg(long)]
@@ -61,7 +66,7 @@ enum Commands {
         #[arg(long, default_value_t = 8)]
         max_hops: usize,
 
-        /// 可选代理地址（默认直连已 Pin 公网 IP 以防代理二次解析绕过抗 DNS Rebinding）
+        /// 可选代理地址（注意：启用代理后本地 IP Pinning 抗 DNS Rebinding 保护将降级）
         #[arg(long)]
         proxy: Option<String>,
 
@@ -69,7 +74,7 @@ enum Commands {
         #[arg(long)]
         json: Option<PathBuf>,
 
-        /// 将单页零依赖 HTML 体检报告写入指定文件
+        /// 将单页零依赖自适应亮暗双主题 HTML 体检报告写入指定文件
         #[arg(long)]
         html: Option<PathBuf>,
 
@@ -77,7 +82,7 @@ enum Commands {
         #[arg(long)]
         json_stdout: bool,
 
-        /// 显示详细取证信息（完整跳转轨迹、证书链、RDAP 与证据切片）
+        /// 显示详细取证信息（完整跳转轨迹、证书链、RDAP、HTML 审计、情报摘要、OWASP 周边态势与证据切片）
         #[arg(short, long)]
         verbose: bool,
     },
@@ -95,6 +100,10 @@ enum Commands {
         #[arg(long)]
         offline: bool,
 
+        /// 关闭 OWASP 2025 被动周边安全审计
+        #[arg(long)]
+        no_perimeter: bool,
+
         /// 单跳超时秒数
         #[arg(long, default_value_t = 6)]
         timeout: u64,
@@ -110,7 +119,7 @@ enum Commands {
 
     /// 运行离线评测基准集，输出 Precision / Recall / F1 / FPR 与微秒级延迟
     Eval {
-        /// 可选：自定义 JSONL 评测集路径（默认使用内置 45 条脱敏评测集）
+        /// 可选：自定义 JSONL 评测集路径（默认使用内置脱敏评测集）
         #[arg(long)]
         dataset: Option<PathBuf>,
 
@@ -119,34 +128,87 @@ enum Commands {
         json: bool,
     },
 
-    /// 免 API Key 拉取最新 URLhaus 在线恶意 URL 情报到本地离线缓存
+    /// 免 API Key 拉取最新 URLhaus/OpenPhish/Phishing Filter 在线恶意 URL 情报到本地离线缓存（原子写入）
     UpdateFeeds {
-        /// 可选代理地址
+        /// 可选代理地址（未传时默认直连，如需代理请显式指定）
         #[arg(long)]
         proxy: Option<String>,
     },
 
-    /// 启动标准 MCP (JSON-RPC 2.0 over stdio) 安全工具服务供 AI Agent 调用
+    /// 启动标准 MCP (JSON-RPC 2.0 over async stdio) 安全工具服务供 AI Agent 调用
     Mcp {
         /// 可选代理地址
         #[arg(long)]
         proxy: Option<String>,
     },
+
+    /// 启动本地图形化安全工作台（默认跨平台自动打开浏览器，支持网页按钮或 Ctrl+C 优雅退出）
+    Ui {
+        /// 本地监听端口（默认 0 自动分配空闲安全端口）
+        #[arg(long, default_value_t = 0)]
+        port: u16,
+
+        /// 历史报告保存目录（默认使用跨平台标准用户数据目录或便携目录）
+        #[arg(long)]
+        report_dir: Option<PathBuf>,
+
+        /// 可选代理地址（未传时自动探测系统代理供情报更新与手动开关使用）
+        #[arg(long)]
+        proxy: Option<String>,
+
+        /// 可选：打开工作台后立即检测指定 URL
+        #[arg(long)]
+        url: Option<String>,
+
+        /// 仅打印访问地址而不自动打开浏览器窗口
+        #[arg(long)]
+        no_open: bool,
+    },
+}
+
+async fn wait_shutdown_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        let mut sigterm = signal(SignalKind::terminate()).ok();
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = async {
+                if let Some(ref mut s) = sigterm {
+                    s.recv().await;
+                } else {
+                    std::future::pending::<()>().await;
+                }
+            } => {}
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+    }
 }
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    phishprobe::install_crypto_provider();
+    #[cfg(target_os = "windows")]
+    {
+        let _ = colored::control::set_virtual_terminal(true);
+    }
+
     let cli = Cli::parse();
     if cli.no_color {
         colored::control::set_override(false);
     }
 
+    let cache_dir = cli.cache_dir.unwrap_or_else(default_cache_dir);
     let rules = BrandRules::load(cli.rules.as_deref())?;
 
     match cli.command {
         Commands::Scan {
             url,
             offline,
+            no_perimeter,
             allow_private,
             timeout,
             max_hops,
@@ -156,24 +218,25 @@ async fn main() -> Result<()> {
             json_stdout,
             verbose,
         } => {
-            let cfg = ScanConfig {
-                offline,
-                allow_private,
-                timeout: Duration::from_secs(timeout),
-                max_hops,
-                proxy_url: proxy,
-                rules_path: cli.rules,
-                feed_cache_dir: cli.cache_dir,
-                ..ScanConfig::default()
-            };
+            let cfg = ScanConfig::builder()
+                .offline(offline)
+                .allow_private(allow_private)
+                .timeout(Duration::from_secs(timeout))
+                .max_hops(max_hops)
+                .proxy_url(proxy)
+                .rules_path(cli.rules)
+                .feed_cache_dir(cache_dir)
+                .enable_perimeter_audit(!no_perimeter)
+                .build();
 
-            let report = scan_single_url(&url, &cfg, &rules).await;
+            let engine = ProbeEngine::new(cfg, rules);
+            let report = engine.scan_url(&url).await;
 
             if let Some(json_path) = &json {
-                std::fs::write(json_path, serde_json::to_string_pretty(&report)?)?;
+                tokio::fs::write(json_path, serde_json::to_string_pretty(&report)?).await?;
             }
             if let Some(html_path) = &html {
-                std::fs::write(html_path, render_single_html(&report))?;
+                tokio::fs::write(html_path, render_single_html(&report)).await?;
             }
 
             if json_stdout {
@@ -193,84 +256,36 @@ async fn main() -> Result<()> {
             input,
             concurrency,
             offline,
+            no_perimeter,
             timeout,
             json,
             html,
         } => {
-            let raw = std::fs::read_to_string(&input)?;
+            let raw = tokio::fs::read_to_string(&input).await?;
             let urls: Vec<String> = raw
+                .trim_start_matches('\u{FEFF}')
                 .lines()
-                .map(str::trim)
+                .map(|l| l.trim_start_matches('\u{FEFF}').trim())
                 .filter(|l| !l.is_empty() && !l.starts_with('#'))
                 .map(ToString::to_string)
                 .collect();
 
-            let cfg = Arc::new(ScanConfig {
-                offline,
-                timeout: Duration::from_secs(timeout),
-                rules_path: cli.rules,
-                feed_cache_dir: cli.cache_dir,
-                ..ScanConfig::default()
-            });
-            let rules_arc = Arc::new(rules);
+            let cfg = ScanConfig::builder()
+                .offline(offline)
+                .timeout(Duration::from_secs(timeout))
+                .rules_path(cli.rules)
+                .feed_cache_dir(cache_dir)
+                .enable_perimeter_audit(!no_perimeter)
+                .build();
 
-            let started = Instant::now();
-            let reports: Vec<_> = stream::iter(urls)
-                .map(|u| {
-                    let c = cfg.clone();
-                    let r = rules_arc.clone();
-                    async move { scan_single_url(&u, &c, &r).await }
-                })
-                .buffer_unordered(concurrency.max(1))
-                .collect()
-                .await;
-            let total_ms = started.elapsed().as_millis() as u64;
-            let total_secs = started.elapsed().as_secs_f64().max(1e-6);
-
-            let mut safe_count = 0;
-            let mut suspicious_count = 0;
-            let mut high_count = 0;
-            let mut critical_count = 0;
-            let mut blocked_count = 0;
-            let mut lats: Vec<u64> = reports.iter().map(|r| r.duration_ms).collect();
-            for r in &reports {
-                match r.verdict {
-                    Verdict::Safe => safe_count += 1,
-                    Verdict::Suspicious => suspicious_count += 1,
-                    Verdict::High => high_count += 1,
-                    Verdict::Critical => critical_count += 1,
-                    Verdict::Blocked => blocked_count += 1,
-                }
-            }
-            lats.sort_unstable();
-            let p50_ms = lats.get(lats.len() / 2).copied().unwrap_or(0);
-            let p95_idx = ((lats.len() as f64) * 0.95).ceil() as usize;
-            let p95_ms = lats
-                .get(p95_idx.saturating_sub(1).min(lats.len().saturating_sub(1)))
-                .copied()
-                .unwrap_or(0);
-
-            let batch = BatchReport {
-                tool_version: env!("CARGO_PKG_VERSION").to_string(),
-                scanned_at: Utc::now().format("%Y-%m-%d %H:%M:%S UTC").to_string(),
-                total: reports.len(),
-                safe_count,
-                suspicious_count,
-                high_count,
-                critical_count,
-                blocked_count,
-                total_duration_ms: total_ms,
-                p50_ms,
-                p95_ms,
-                throughput_urls_per_sec: reports.len() as f64 / total_secs,
-                reports,
-            };
+            let engine = ProbeEngine::new(cfg, rules);
+            let batch = engine.scan_batch(urls, concurrency).await;
 
             if let Some(p) = &json {
-                std::fs::write(p, serde_json::to_string_pretty(&batch)?)?;
+                tokio::fs::write(p, serde_json::to_string_pretty(&batch)?).await?;
             }
             if let Some(p) = &html {
-                std::fs::write(p, render_batch_html(&batch))?;
+                tokio::fs::write(p, render_batch_html(&batch)).await?;
             }
 
             println!("{}", render_batch_summary(&batch));
@@ -324,22 +339,75 @@ async fn main() -> Result<()> {
         }
 
         Commands::UpdateFeeds { proxy } => {
-            let count = update_urlhaus_feed(&cli.cache_dir, proxy.as_deref()).await?;
+            let summary = update_urlhaus_feed(&cache_dir, proxy.as_deref()).await?;
+            let breakdown = summary
+                .source_counts
+                .iter()
+                .map(|(name, n)| format!("{name}: {n} 条"))
+                .collect::<Vec<_>>()
+                .join("，");
             println!(
-                "已刷新 URLhaus 开源威胁情报缓存：共写入 {} 条活跃恶意 URL -> {}",
-                count,
-                cli.cache_dir.display()
+                "已刷新开源威胁情报缓存：共写入 {} 条活跃恶意记录（{}）-> {}",
+                summary.total_entries,
+                breakdown,
+                cache_dir.display()
             );
+            for warn in &summary.warnings {
+                println!("  提示: {warn}");
+            }
         }
 
         Commands::Mcp { proxy } => {
-            let cfg = ScanConfig {
-                proxy_url: proxy,
-                rules_path: cli.rules,
-                feed_cache_dir: cli.cache_dir,
-                ..ScanConfig::default()
-            };
+            let cfg = ScanConfig::builder()
+                .proxy_url(proxy)
+                .rules_path(cli.rules)
+                .feed_cache_dir(cache_dir)
+                .build();
             run_mcp_stdio(cfg, rules).await?;
+        }
+
+        Commands::Ui {
+            port,
+            report_dir,
+            proxy,
+            url,
+            no_open,
+        } => {
+            let report_dir = report_dir.unwrap_or_else(default_report_dir);
+            let effective_proxy = proxy.or_else(detect_system_proxy);
+            let cfg = ScanConfig::builder()
+                .rules_path(cli.rules)
+                .feed_cache_dir(cache_dir)
+                .enable_perimeter_audit(true)
+                .build();
+            let mut server =
+                start_local_server(port, cfg, rules, report_dir, effective_proxy).await?;
+
+            let launch_url = match url.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                Some(raw) if raw.len() <= MAX_URL_LENGTH && !raw.chars().any(char::is_control) => {
+                    format!(
+                        "{}&url={}",
+                        server.url,
+                        utf8_percent_encode(raw, NON_ALPHANUMERIC)
+                    )
+                }
+                _ => server.url.clone(),
+            };
+
+            println!("phishprobe 图形工作台已启动：{launch_url}");
+            println!("按 Ctrl+C 或点击页面“退出后台服务”即可停止服务。");
+            if !no_open {
+                if let Err(err) = open_in_default_browser(&launch_url) {
+                    eprintln!("自动打开浏览器失败（{err}），请手动复制上方地址到浏览器访问。");
+                }
+            }
+
+            tokio::select! {
+                _ = wait_shutdown_signal() => {
+                    server.shutdown().await;
+                }
+                _ = &mut server.handle => {}
+            }
         }
     }
 

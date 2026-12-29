@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="zh-Hans" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="phishprobe-csrf" content="__PHISHPROBE_TOKEN__">
+  <title>phishprobe — 网址安全体检工作台</title>
+  <link rel="stylesheet" href="/assets/app.css">
+  <script src="/assets/app.js" defer></script>
+</head>
+<body>
+  <!-- 移动端紧凑吸顶顶栏（<=960px 显示，取代 500px 堆叠侧边栏） -->
+  <header class="mobile-topbar">
+    <div class="brand-left">
+      <svg class="icon icon-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+      <span class="brand-name">phishprobe</span>
+      <span id="mobile-ver" class="ver-tag">v__PHISHPROBE_VERSION__</span>
+    </div>
+    <div class="mobile-topbar-actions">
+      <span class="status-pill" id="mobile-status-pill" title="本地内核连接状态">
+        <span id="mobile-live-dot" class="live-dot"></span>
+        <span id="mobile-status-text" class="status-pill-text">就绪</span>
+      </span>
+      <button id="mobile-theme-toggle" class="icon-btn" type="button" aria-label="切换深浅主题" aria-pressed="true" title="切换深浅主题">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+      </button>
+      <button id="mobile-shutdown-btn" class="icon-btn desktop-only-control" type="button" aria-label="退出后台服务" title="退出后台服务">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="app-shell">
+    <!-- 桌面端左侧导航栏（>960px 显示） -->
+    <aside class="sidebar">
+      <div>
+        <div class="brand-row">
+          <div class="brand-left">
+            <svg class="icon icon-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            <span class="brand-name">phishprobe</span>
+          </div>
+          <span id="sidebar-ver" class="ver-tag">v__PHISHPROBE_VERSION__</span>
+        </div>
+
+        <div class="nav-label">安全检测</div>
+        <nav class="nav-list" aria-label="主导航">
+          <button class="nav-item active" data-view="scan" type="button" aria-current="page">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <span>单条体检</span>
+          </button>
+          <button class="nav-item" data-view="batch" type="button">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="4" rx="1"/><rect x="3" y="10" width="18" height="4" rx="1"/><rect x="3" y="16" width="18" height="4" rx="1"/></svg>
+            <span>批量扫描</span>
+          </button>
+          <button class="nav-item" data-view="eval" type="button">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+            <span>准确率评测</span>
+          </button>
+          <button class="nav-item" data-view="feeds" type="button">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>
+            <span>威胁情报库</span>
+            <span id="nav-feed-count" class="nav-count">-</span>
+          </button>
+          <button class="nav-item" data-view="reports" type="button">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            <span>历史报告</span>
+            <span id="nav-report-count" class="nav-count">-</span>
+          </button>
+        </nav>
+      </div>
+
+      <div class="sidebar-foot">
+        <div class="status-strip">
+          <div class="status-line">
+            <span class="status-live"><span id="desktop-live-dot" class="live-dot"></span><span id="desktop-status-text">本地内核就绪</span></span>
+          </div>
+          <div class="status-line">
+            <span>情报通道</span>
+            <span id="status-proxy" class="mono">直连</span>
+          </div>
+          <div class="status-line">
+            <span>情报缓存</span>
+            <span id="status-feeds" class="mono">读取中</span>
+          </div>
+        </div>
+        <button id="theme-toggle" class="btn btn-secondary btn-full" type="button" aria-pressed="true">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+          <span id="theme-label">切换浅色纸面</span>
+        </button>
+        <button id="shutdown-btn" class="btn btn-secondary btn-full btn-quiet desktop-only-control" type="button" title="关闭并退出本地后台内核">
+          <span>退出后台服务</span>
+        </button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div id="connection-banner" class="conn-banner hidden" role="alert" aria-live="assertive">
+        <span>本地内核连接中断，请检查服务状态或尝试重新连接。</span>
+        <button id="reconnect-btn" class="btn btn-secondary btn-compact" type="button">重新检查</button>
+      </div>
+
+      <!-- 1. 单条体检 -->
+      <section id="view-scan" class="view active" aria-labelledby="title-scan">
+        <header class="page-head">
+          <div>
+            <h1 id="title-scan" class="page-title">网址安全体检</h1>
+            <p class="page-desc">抗 SSRF 与 IPv6 隧道防护、中文高校与品牌反钓鱼、原生 TLS 与 RDAP、OWASP 2025 被动周边审计</p>
+          </div>
+          <div id="scan-report-action" class="page-head-actions"></div>
+        </header>
+
+        <div class="card">
+          <div class="scan-bar">
+            <div class="input-wrap">
+              <input
+                id="scan-url-input"
+                class="url-input"
+                type="url"
+                inputmode="url"
+                enterkeyhint="go"
+                autocapitalize="none"
+                autocorrect="off"
+                autocomplete="off"
+                spellcheck="false"
+                aria-label="输入待检测网址"
+                placeholder="粘贴需要体检的网址，例如 https://www.ncepu.edu.cn">
+              <div class="input-tools">
+                <button id="scan-clear-btn" class="input-tool-btn hidden" type="button" aria-label="清空输入" title="清空输入">
+                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+                <button id="scan-paste-btn" class="input-tool-btn" type="button" aria-label="粘贴剪贴板链接" title="粘贴链接">粘贴</button>
+                <span class="kbd-hint" aria-hidden="true">Enter</span>
+              </div>
+            </div>
+            <div class="scan-actions">
+              <button id="scan-submit-btn" class="btn btn-primary" type="button">开始体检</button>
+              <button id="scan-cancel-btn" class="btn btn-secondary hidden" type="button">取消</button>
+            </div>
+          </div>
+
+          <div class="options-row">
+            <div class="options-left">
+              <div class="seg" role="group" aria-label="检测模式">
+                <button id="mode-online" class="seg-btn active" type="button" aria-pressed="true">在线五维并发</button>
+                <button id="mode-offline" class="seg-btn" type="button" aria-pressed="false">离线零发包</button>
+              </div>
+              <label class="check-label" for="opt-perimeter">
+                <input id="opt-perimeter" type="checkbox" checked>
+                <span>启用 OWASP 2025 被动周边审计</span>
+              </label>
+              <label id="opt-proxy-wrap" class="check-label hidden" for="opt-use-proxy">
+                <input id="opt-use-proxy" type="checkbox">
+                <span>使用检测到的系统代理</span>
+              </label>
+            </div>
+            <div class="sample-row">
+              <span class="sample-tag">示例</span>
+              <button class="sample-chip" data-sample="https://www.ncepu.edu.cn/" data-offline="false" type="button">高校官网</button>
+              <button class="sample-chip" data-sample="https://alipay-login-verify.github.io/login" data-offline="true" type="button">托管平台钓鱼</button>
+              <button class="sample-chip" data-sample="http://[64:ff9b::127.0.0.1]/admin" data-offline="false" type="button">NAT64 SSRF</button>
+            </div>
+          </div>
+
+          <p id="proxy-warning-note" class="hint-note hint-warn hidden">
+            已勾选通过系统代理执行在线体检：目标流量与 TLS 审计将走代理通道，本地 IP Pinning 抗 DNS Rebinding 保护会相应降级。
+          </p>
+          <p class="hint-note">
+            隐私与边界提示：在线模式会通过本机网络直接访问目标（对方服务器可见出口 IP），且仅做静态取证不含动态 JS 渲染；高度可疑链接建议先使用“离线零发包”初筛。
+          </p>
+        </div>
+
+        <div id="scan-feedback" aria-live="polite" aria-atomic="true"></div>
+        <div id="scan-result">
+          <div class="empty-box">输入任意网址并按回车或点击“开始体检”，即可查看综合风险判定、跳转轨迹链、可解释证据与 OWASP 2025 周边安全态势。</div>
+        </div>
+      </section>
+
+      <!-- 2. 批量扫描 -->
+      <section id="view-batch" class="view" aria-labelledby="title-batch">
+        <header class="page-head">
+          <div>
+            <h1 id="title-batch" class="page-title">批量并发扫描</h1>
+            <p class="page-desc">每行输入一条 URL 或导入文本文件，单次上限 200 条（请求体不超过 240 KiB），自动统计延迟分布与吞吐量</p>
+          </div>
+          <div id="batch-report-action" class="page-head-actions"></div>
+        </header>
+
+        <div class="card">
+          <textarea
+            id="batch-input"
+            class="textarea"
+            aria-label="批量待扫描网址列表"
+            placeholder="每行粘贴一条网址，支持 # 注释行&#10;https://www.ncepu.edu.cn/&#10;https://githuh.com/login&#10;http://[64:ff9b::127.0.0.1]/admin"></textarea>
+          <div class="batch-meta-row">
+            <span id="batch-count-hint" class="card-meta">当前已输入 0 条有效网址（上限 200 条）</span>
+          </div>
+          <div class="options-row">
+            <div class="options-left">
+              <input id="batch-file-input" class="sr-only" type="file" accept=".txt,.csv,.list">
+              <button id="batch-import-btn" class="btn btn-secondary" type="button">导入文本文件</button>
+              <label class="check-label" for="batch-offline">
+                <input id="batch-offline" type="checkbox" checked>
+                <span>离线零发包模式（极速批量初筛）</span>
+              </label>
+              <label id="batch-proxy-wrap" class="check-label hidden" for="batch-use-proxy">
+                <input id="batch-use-proxy" type="checkbox">
+                <span>在线时使用系统代理</span>
+              </label>
+            </div>
+            <div class="scan-actions">
+              <button id="batch-submit-btn" class="btn btn-primary" type="button">开始批量扫描</button>
+              <button id="batch-cancel-btn" class="btn btn-secondary hidden" type="button">取消</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="batch-feedback" aria-live="polite" aria-atomic="true"></div>
+        <div id="batch-result"></div>
+      </section>
+
+      <!-- 3. 准确率评测 -->
+      <section id="view-eval" class="view" aria-labelledby="title-eval">
+        <header class="page-head">
+          <div>
+            <h1 id="title-eval" class="page-title">离线基准准确率评测</h1>
+            <p class="page-desc">运行内置脱敏基准样本集，实测 Precision、Recall、F1、误报率、抗 SSRF 拦截率与微秒级离线吞吐</p>
+          </div>
+          <button id="eval-run-btn" class="btn btn-primary" type="button">运行基准评测</button>
+        </header>
+
+        <div id="eval-feedback" aria-live="polite" aria-atomic="true"></div>
+        <div id="eval-result">
+          <div class="empty-box">点击“运行基准评测”验证当前引擎的钓鱼识别率与抗 SSRF 拦截表现。</div>
+        </div>
+      </section>
+
+      <!-- 4. 威胁情报库 -->
+      <section id="view-feeds" class="view" aria-labelledby="title-feeds">
+        <header class="page-head">
+          <div>
+            <h1 id="title-feeds" class="page-title">开源威胁情报库</h1>
+            <p class="page-desc">免 API Key 三源聚合（OpenPhish 活跃钓鱼、URLhaus 在线恶意域镜像、Phishing Filter），刷新后热重载到内存 O(1) 索引</p>
+          </div>
+          <button id="feeds-update-btn" class="btn btn-primary" type="button">立即更新情报库</button>
+        </header>
+
+        <div class="stats-4">
+          <div class="stat-card">
+            <div class="stat-label">本地缓存条目</div>
+            <div id="feed-stat-count" class="stat-val">-</div>
+            <div class="stat-sub">内存精确与主机双索引</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">最近更新时间</div>
+            <div id="feed-stat-time" class="stat-val stat-val-compact">-</div>
+            <div class="stat-sub">原子替换写入防损坏</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">活跃情报源</div>
+            <div class="stat-val">3</div>
+            <div class="stat-sub">OpenPhish / URLhaus / Phishing Filter</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">情报拉取通道</div>
+            <div id="feed-stat-proxy" class="stat-val stat-val-compact">-</div>
+            <div class="stat-sub">在线扫描默认直连（可手动切换）</div>
+          </div>
+        </div>
+
+        <div id="feeds-feedback" aria-live="polite" aria-atomic="true"></div>
+      </section>
+
+      <!-- 5. 历史报告 -->
+      <section id="view-reports" class="view" aria-labelledby="title-reports">
+        <header class="page-head">
+          <div>
+            <h1 id="title-reports" class="page-title">历史体检报告归档</h1>
+            <p class="page-desc">每次单条与批量扫描都会自动保存一份零外部依赖、防 XSS 的单页 HTML 报告，支持页内抽屉预览与打印导出 PDF</p>
+          </div>
+          <button id="reports-refresh-btn" class="btn btn-secondary" type="button">刷新列表</button>
+        </header>
+
+        <div id="reports-container" class="card">
+          <div class="empty-box">正在加载历史报告</div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 移动端底部 5-Tab 固定导航栏（<=960px 显示） -->
+  <nav class="mobile-tabbar" aria-label="移动端底部导航">
+    <button class="tab-item active" data-view="scan" type="button" aria-current="page">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+      <span>体检</span>
+    </button>
+    <button class="tab-item" data-view="batch" type="button">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="4" rx="1"/><rect x="3" y="10" width="18" height="4" rx="1"/><rect x="3" y="16" width="18" height="4" rx="1"/></svg>
+      <span>批量</span>
+    </button>
+    <button class="tab-item" data-view="eval" type="button">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+      <span>评测</span>
+    </button>
+    <button class="tab-item" data-view="feeds" type="button">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>
+      <span>情报</span>
+    </button>
+    <button class="tab-item" data-view="reports" type="button">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+      <span>报告</span>
+      <span id="tab-report-badge" class="tab-badge hidden">0</span>
+    </button>
+  </nav>
+
+  <!-- 全屏页内报告预览抽屉（零 target=_blank，完美兼容桌面浏览器与 Android WebView） -->
+  <div id="report-drawer" class="drawer hidden" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+    <div class="drawer-bar">
+      <button id="drawer-close-btn" class="btn btn-secondary btn-compact" type="button">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+        <span>返回工作台</span>
+      </button>
+      <div id="drawer-title" class="drawer-title mono">归档报告预览</div>
+      <div class="drawer-actions">
+        <button id="drawer-open-ext-btn" class="btn btn-secondary btn-compact" type="button">新窗口打开</button>
+      </div>
+    </div>
+    <iframe id="report-drawer-frame" class="drawer-frame" sandbox="allow-scripts" title="安全体检归档报告预览"></iframe>
+  </div>
+
+  <!-- 桌面端退出后台服务二次确认弹窗 -->
+  <div id="confirm-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+    <div class="modal-card">
+      <h2 id="confirm-title" class="modal-title">确认退出后台服务</h2>
+      <p class="modal-desc">退出后将立即停止本地回环检测内核，当前工作台将断开连接，需要重新启动桌面程序或命令行服务才能继续使用。</p>
+      <div class="modal-actions">
+        <button id="confirm-cancel-btn" class="btn btn-secondary" type="button">取消</button>
+        <button id="confirm-ok-btn" class="btn btn-danger" type="button">确认退出</button>
+      </div>
+    </div>
+  </div>
+</body>
+</html>
