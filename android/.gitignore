@@ -1,0 +1,19 @@
+# Gradle & Build outputs
+.gradle/
+build/
+app/build/
+captures/
+.cxx/
+
+# Local IDE / SDK paths
+local.properties
+.idea/
+*.iml
+.DS_Store
+
+# Signing keys (never commit keystores)
+*.jks
+*.keystore
+
+# Compiled Rust native libraries (built by cargo-ndk in CI or locally)
+app/src/main/jniLibs/

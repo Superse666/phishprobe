@@ -1,0 +1,38 @@
+[package]
+name = "phishprobe-android"
+version = "0.3.0"
+edition = "2021"
+rust-version = "1.85"
+description = "phishprobe Android JNI 原生桥接库（进程内 Tokio 本地回环服务，零 OpenSSL 依赖）"
+license = "MIT"
+publish = false
+
+# 显式声明独立 workspace 根，确保在不修改主仓库 Cargo.toml 的前提下可独立编译与测试
+[workspace]
+
+[lib]
+name = "phishprobe_android"
+# cdylib 产出 libphishprobe_android.so 供 Android JNI 加载；rlib 供宿主机 cargo test 运行单元测试
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# 关闭默认 cli 特性，彻底剥离 clap / colored 依赖，减小 .so 与最终 APK 体积
+phishprobe = { path = "../..", default-features = false }
+jni = "0.21"
+log = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+android_logger = "0.14"
+
+[dev-dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots", "json", "cookies"] }
+
+[profile.release]
+# 兼顾 APK 体积控制与运行性能；保留默认 unwind 以确保 JNI 边界 catch_unwind 安全兜底
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

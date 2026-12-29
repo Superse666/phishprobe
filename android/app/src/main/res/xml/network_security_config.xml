@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  严格网络安全策略：
+  - 全局禁止明文 HTTP 流量（cleartextTrafficPermitted="false"）
+  - 仅针对本机进程内回环地址 127.0.0.1 / localhost 放行明文通信，绝不全局放宽 HTTPS 要求
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+    </domain-config>
+</network-security-config>

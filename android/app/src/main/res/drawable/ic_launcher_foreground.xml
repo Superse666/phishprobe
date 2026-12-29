@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  呼应 docs/assets/logo.png 的几何切分 P 字探针标识：
+  严格遵循 Android Adaptive Icon 108dp 画布、66dp 居中安全区（[21,87]），
+  所有斜切边缘严格保持 45 度平行（x + y = const）。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 左上银白主躯干 -->
+    <path
+        android:fillColor="#E5E7EB"
+        android:pathData="M29,27 L68,27 L58,37 L40,37 L40,51 L29,62 Z" />
+
+    <!-- 左下银白折足 -->
+    <path
+        android:fillColor="#CBD0D6"
+        android:pathData="M29,67 L50,46 L55,46 L40,61 L40,81 L29,81 Z" />
+
+    <!-- 核心翠青探针斜杠 -->
+    <path
+        android:fillColor="#2DD4BF"
+        android:pathData="M74,31 L79,35 L43,71 L43,62 Z" />
+
+    <!-- 右下银白 P 字弧腹 -->
+    <path
+        android:fillColor="#B8BFC7"
+        android:pathData="M76,42 C83,50 82,63 72,69 C66,72 58,72 48,72 L57,63 C63,63 67,61 70,58 C73,54 73,49 71,47 Z" />
+</vector>

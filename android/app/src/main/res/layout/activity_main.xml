@@ -1,0 +1,177 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/rootContainer"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/pp_bg_bar"
+    android:orientation="vertical">
+
+    <!-- 仅在浏览历史归档 HTML 报告时显示的极简原生操作条（返回工作台 + 导出 PDF） -->
+    <LinearLayout
+        android:id="@+id/reportTopBar"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:background="@color/pp_bg_bar"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:visibility="gone">
+
+        <Button
+            android:id="@+id/btnBackWorkbench"
+            style="?android:attr/borderlessButtonStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:minWidth="0dp"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:text="@string/action_back_workbench"
+            android:textAllCaps="false"
+            android:textColor="@color/pp_accent"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/txtReportTitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_marginEnd="8dp"
+            android:layout_weight="1"
+            android:ellipsize="middle"
+            android:singleLine="true"
+            android:text="@string/report_preview_title"
+            android:textColor="@color/pp_text_primary"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btnExportPdf"
+            style="?android:attr/borderlessButtonStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:minWidth="0dp"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:text="@string/action_export_pdf"
+            android:textAllCaps="false"
+            android:textColor="@color/pp_text_primary"
+            android:textSize="13sp" />
+    </LinearLayout>
+
+    <View
+        android:id="@+id/reportTopDivider"
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/pp_border"
+        android:visibility="gone" />
+
+    <!-- 主内容区域：WebView + 冷启动占位层 + 异常重试层 -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:background="@color/pp_bg_canvas">
+
+        <WebView
+            android:id="@+id/webView"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@color/pp_bg_canvas"
+            android:visibility="invisible" />
+
+        <ProgressBar
+            android:id="@+id/topProgressBar"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="2dp"
+            android:layout_gravity="top"
+            android:max="100"
+            android:progressTint="@color/pp_accent"
+            android:visibility="gone" />
+
+        <!-- 冷启动过渡视图，消除 WebView 首帧白屏闪烁 -->
+        <LinearLayout
+            android:id="@+id/bootOverlay"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@color/pp_bg_canvas"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="32dp">
+
+            <ImageView
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:contentDescription="@string/app_name"
+                android:src="@drawable/ic_shield_brand" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:text="@string/boot_title"
+                android:textColor="@color/pp_text_primary"
+                android:textSize="20sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/txtBootSubtitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/boot_subtitle"
+                android:textColor="@color/pp_text_secondary"
+                android:textSize="13sp" />
+
+            <ProgressBar
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_marginTop="20dp"
+                android:indeterminateTint="@color/pp_accent" />
+        </LinearLayout>
+
+        <!-- 启动失败可恢复兜底页 -->
+        <LinearLayout
+            android:id="@+id/errorOverlay"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@color/pp_bg_canvas"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="32dp"
+            android:visibility="gone">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/error_title"
+                android:textColor="@color/pp_danger"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/txtErrorDetail"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:gravity="center"
+                android:textColor="@color/pp_text_secondary"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/btnRetryBoot"
+                android:layout_width="wrap_content"
+                android:layout_height="44dp"
+                android:layout_marginTop="24dp"
+                android:backgroundTint="@color/pp_accent"
+                android:paddingStart="24dp"
+                android:paddingEnd="24dp"
+                android:text="@string/action_retry"
+                android:textAllCaps="false"
+                android:textColor="#141415"
+                android:textSize="14sp" />
+        </LinearLayout>
+    </FrameLayout>
+
+</LinearLayout>

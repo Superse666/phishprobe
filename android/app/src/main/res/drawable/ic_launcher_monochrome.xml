@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 13+ Material You 单色主题图标 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M29,27 L68,27 L58,37 L40,37 L40,51 L29,62 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M29,67 L50,46 L55,46 L40,61 L40,81 L29,81 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M74,31 L79,35 L43,71 L43,62 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M76,42 C83,50 82,63 72,69 C66,72 58,72 48,72 L57,63 C63,63 67,61 70,58 C73,54 73,49 71,47 Z" />
+</vector>
