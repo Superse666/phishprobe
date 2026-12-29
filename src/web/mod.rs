@@ -37,6 +37,10 @@ use tokio::sync::{watch, Mutex, RwLock, Semaphore};
 const DESKTOP_UI_HTML: &str = include_str!("ui.html");
 const DESKTOP_APP_CSS: &str = include_str!("app.css");
 const DESKTOP_APP_JS: &str = include_str!("app.js");
+const DESKTOP_FAVICON_SVG: &str = include_str!("favicon.svg");
+const DESKTOP_FAVICON_ICO: &[u8] = include_bytes!("../../assets/phishprobe.ico");
+const DESKTOP_ICON_32_PNG: &[u8] = include_bytes!("icon-32.png");
+const DESKTOP_ICON_192_PNG: &[u8] = include_bytes!("icon-192.png");
 
 const DRAIN_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_BATCH_WEB_URLS: usize = 200;
@@ -601,6 +605,54 @@ async fn handle_connection(mut stream: TcpStream, state: WebServerState) -> std:
             &body,
         )
         .await;
+    }
+
+    // 0. 公开只读品牌图标资产（确保浏览器窗口标题栏、任务栏与书签无需 Cookie 即可稳定加载，避免回退为灰色地球）
+    if req.method == "GET" {
+        let cache_hdr = "Cache-Control: public, max-age=86400\r\n";
+        match req.path.as_str() {
+            "/favicon.svg" => {
+                return write_http_response(
+                    &mut stream,
+                    200,
+                    "image/svg+xml; charset=utf-8",
+                    cache_hdr,
+                    DESKTOP_FAVICON_SVG.as_bytes(),
+                )
+                .await;
+            }
+            "/favicon.ico" => {
+                return write_http_response(
+                    &mut stream,
+                    200,
+                    "image/x-icon",
+                    cache_hdr,
+                    DESKTOP_FAVICON_ICO,
+                )
+                .await;
+            }
+            "/assets/icon-32.png" => {
+                return write_http_response(
+                    &mut stream,
+                    200,
+                    "image/png",
+                    cache_hdr,
+                    DESKTOP_ICON_32_PNG,
+                )
+                .await;
+            }
+            "/assets/icon-192.png" => {
+                return write_http_response(
+                    &mut stream,
+                    200,
+                    "image/png",
+                    cache_hdr,
+                    DESKTOP_ICON_192_PNG,
+                )
+                .await;
+            }
+            _ => {}
+        }
     }
 
     // 1. 首页与一次性引导认证兑换（Cookie 优先：已持合法 Cookie 时直接 302 回 `/` 保留白名单 `?url=`，不报 403）
@@ -1412,6 +1464,31 @@ mod tests {
             4,
             "concurrent reports must not collide: {files:?}"
         );
+
+        // 6. 品牌图标路由无需 Cookie 即可返回 200，保证桌面 App 标题栏与任务栏显示自定义图标
+        for (path, expected_ct) in [
+            ("/favicon.svg", "image/svg+xml"),
+            ("/favicon.ico", "image/x-icon"),
+            ("/assets/icon-32.png", "image/png"),
+            ("/assets/icon-192.png", "image/png"),
+        ] {
+            let resp = client
+                .get(format!("http://127.0.0.1:{port}{path}"))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(resp.status(), 200, "icon route {path} must return 200");
+            let ct = resp
+                .headers()
+                .get("content-type")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or_default();
+            assert!(
+                ct.starts_with(expected_ct),
+                "icon route {path} content-type mismatch: {ct}"
+            );
+            assert!(!resp.bytes().await.unwrap().is_empty());
+        }
 
         server.shutdown().await;
         let _ = tokio::fs::remove_dir_all(&tmp_reports).await;

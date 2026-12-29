@@ -1,21 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 13+ Material You 单色主题图标 -->
+<!-- Android 13+ Material You 单色主题图标（链盾 · phishprobe 方案 A3） -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M29,27 L68,27 L58,37 L40,37 L40,51 L29,62 Z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M29,67 L50,46 L55,46 L40,61 L40,81 L29,81 Z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M74,31 L79,35 L43,71 L43,62 Z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M76,42 C83,50 82,63 72,69 C66,72 58,72 48,72 L57,63 C63,63 67,61 70,58 C73,54 73,49 71,47 Z" />
+    <group
+        android:scaleX="1.35"
+        android:scaleY="1.35"
+        android:translateX="10.8"
+        android:translateY="10.26">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M47,16.2 L32,10.6 L14.8,16.9 C13.7,17.3 13,18.3 13,19.5 V31.6 C13,38.6 16.3,44.6 21.8,48.8 L26.5,43.2 C22.5,40.3 20.2,36.4 20.2,31.6 V22.4 L32,18.1 L41.5,21.6 L47,16.2 Z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M51,20.8 V31.6 C51,42.6 43.2,50.6 32.6,54.1 C32.2,54.2 31.8,54.2 31.4,54.1 C28.8,53.2 26.4,52 24.3,50.5 L29.2,44.8 C30.1,45.3 31,45.8 32,46.1 C39.4,43.3 43.8,37.9 43.8,31.6 V25.8 L32,37.6 L24.8,30.4 L29.5,25.7 L32,28.2 L46.2,14 L51,20.8 Z" />
+    </group>
 </vector>

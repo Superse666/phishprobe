@@ -179,6 +179,7 @@ body {
 }
 .brand { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .brand-name { font-size: 18px; font-weight: 700; letter-spacing: -0.01em; color: var(--text-primary); }
+.brand-mark-svg { width: 24px; height: 24px; flex-shrink: 0; border-radius: 6px; display: block; }
 .brand-sub { font-size: 13px; color: var(--text-muted); padding-left: 8px; border-left: 1px solid var(--border-strong); }
 .topbar-right { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
 .meta-row {
@@ -420,7 +421,8 @@ tr:last-child td { border-bottom: none; }
 }
 "#;
 
-const ICON_SHIELD: &str = r#"<svg class="icon icon-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>"#;
+const REPORT_FAVICON_DATA_URI: &str = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='2' y='2' width='60' height='60' rx='15' fill='%2311161D' stroke='%23334155' stroke-width='2'/%3E%3Cpath d='M47 16.2 L32 10.6 L14.8 16.9 C13.7 17.3 13 18.3 13 19.5 V31.6 C13 38.6 16.3 44.6 21.8 48.8 L26.5 43.2 C22.5 40.3 20.2 36.4 20.2 31.6 V22.4 L32 18.1 L41.5 21.6 Z' fill='%23F1F5F9'/%3E%3Cpath d='M51 20.8 V31.6 C51 42.6 43.2 50.6 32.6 54.1 C32.2 54.2 31.8 54.2 31.4 54.1 C28.8 53.2 26.4 52 24.3 50.5 L29.2 44.8 C30.1 45.3 31 45.8 32 46.1 C39.4 43.3 43.8 37.9 43.8 31.6 V25.8 L32 37.6 L24.8 30.4 L29.5 25.7 L32 28.2 L46.2 14 Z' fill='%232DD4BF'/%3E%3C/svg%3E";
+const ICON_SHIELD: &str = r##"<svg class="brand-mark-svg" viewBox="0 0 64 64" fill="none" aria-hidden="true"><rect x="2" y="2" width="60" height="60" rx="15" fill="#11161D" stroke="#334155" stroke-width="2"/><path d="M47 16.2 L32 10.6 L14.8 16.9 C13.7 17.3 13 18.3 13 19.5 V31.6 C13 38.6 16.3 44.6 21.8 48.8 L26.5 43.2 C22.5 40.3 20.2 36.4 20.2 31.6 V22.4 L32 18.1 L41.5 21.6 L47 16.2 Z" fill="#F1F5F9"/><path d="M51 20.8 V31.6 C51 42.6 43.2 50.6 32.6 54.1 C32.2 54.2 31.8 54.2 31.4 54.1 C28.8 53.2 26.4 52 24.3 50.5 L29.2 44.8 C30.1 45.3 31 45.8 32 46.1 C39.4 43.3 43.8 37.9 43.8 31.6 V25.8 L32 37.6 L24.8 30.4 L29.5 25.7 L32 28.2 L46.2 14 L51 20.8 Z" fill="#2DD4BF"/></svg>"##;
 const ICON_THEME: &str = r#"<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>"#;
 
 pub fn render_single_html(report: &ScanReport) -> String {
@@ -819,7 +821,8 @@ pub fn render_single_html(report: &ScanReport) -> String {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="{meta_csp}">
-  <title>phishprobe 网址安全体检报告</title>
+  <title>链盾 · phishprobe 网址安全体检报告</title>
+  <link rel="icon" type="image/svg+xml" href="{REPORT_FAVICON_DATA_URI}">
   <style>{SHARED_CSS}</style>
 </head>
 <body>
@@ -827,7 +830,7 @@ pub fn render_single_html(report: &ScanReport) -> String {
     <header class="topbar">
       <div class="brand">
         {ICON_SHIELD}
-        <span class="brand-name">phishprobe</span>
+        <span class="brand-name">链盾 · phishprobe</span>
         <span class="brand-sub">网址安全体检与周边态势报告</span>
       </div>
       <div class="topbar-right">
@@ -978,7 +981,8 @@ pub fn render_batch_html(batch: &BatchReport) -> String {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="{meta_csp}">
-  <title>phishprobe 批量 URL 体检报告</title>
+  <title>链盾 · phishprobe 批量 URL 体检报告</title>
+  <link rel="icon" type="image/svg+xml" href="{REPORT_FAVICON_DATA_URI}">
   <style>{SHARED_CSS}</style>
 </head>
 <body>
@@ -986,7 +990,7 @@ pub fn render_batch_html(batch: &BatchReport) -> String {
     <header class="topbar">
       <div class="brand">
         {ICON_SHIELD}
-        <span class="brand-name">phishprobe</span>
+        <span class="brand-name">链盾 · phishprobe</span>
         <span class="brand-sub">批量并发安全体检报告</span>
       </div>
       <div class="topbar-right">
